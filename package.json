@@ -1,0 +1,20 @@
+{
+  "name": "kindly-ghost",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Chrome extension that helps people step by step when a website is hard to use, and warns them when a page might be a scam.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.7",
+    "@types/node": "^24.19.2",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^4.1.12"
+  }
+}

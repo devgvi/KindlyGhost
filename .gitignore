@@ -1,0 +1,9 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Logs and system files
+*.log
+.DS_Store
+
+# Never add .kiro/ or a path inside it: the specs, steering, and hooks must be committed (Requirement 16.2).

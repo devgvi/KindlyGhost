@@ -7,7 +7,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
 ## Tasks
 
 - [ ] 1. Scaffold the extension and the repository
-  - [ ] 1.1 Create the TypeScript, Vite, and Manifest V3 project
+  - [x] 1.1 Create the TypeScript, Vite, and Manifest V3 project
     - Add `package.json`, `tsconfig.json`, and a Vite build with entries for the service worker (`src/background/index.ts`), the content script (`src/content.ts`), and the options page (`src/panel/`)
     - Write the manifest from design.md "Manifest permissions": name and toolbar title "Kindly Ghost", `options_ui` with `open_in_tab`, the `summon-ghost` command (Alt+Shift+H), `storage`, `scripting`, the `<all_urls>` content script at `document_start` in the top frame, the `connect-src` policy, no `web_accessible_resources`, and no microphone
     - Add the MIT `LICENSE`, a `.gitignore` with no `.kiro` rule, and commit `.kiro/` with the three spec documents
