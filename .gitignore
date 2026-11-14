@@ -1,6 +1,11 @@
 # Dependencies and build output
 node_modules/
 dist/
+dist-test/
+
+# Playwright output
+test-results/
+playwright-report/
 
 # Logs and system files
 *.log

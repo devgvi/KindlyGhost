@@ -14,7 +14,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - Unit-test the built manifest for these keys and for a product name with no Microsoft_Mark
     - _Requirements: 4.2, 12.8, 13.8, 15.3, 16.1, 16.2, 16.3_
 
-  - [ ] 1.2 Set up the test and lint tooling
+  - [x] 1.2 Set up the test and lint tooling
     - Configure Vitest with `node` and `jsdom` environments and a setup file that calls `fc.configureGlobal({ numRuns: 100 })`
     - Add a Playwright fixture that loads the built extension in bundled Chromium with `launchPersistentContext`, and a smoke test that the service worker starts
     - Add the design's ESLint rules: `src/governor/` imports only `src/shared/`, neither folder uses `chrome` or the DOM, `src/watcher/` reads no `key`, `code`, `data`, or `value` outside the file that holds `isFilled`, and no code uses `chrome.storage.sync`
