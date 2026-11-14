@@ -20,7 +20,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - Add the design's ESLint rules: `src/governor/` imports only `src/shared/`, neither folder uses `chrome` or the DOM, `src/watcher/` reads no `key`, `code`, `data`, or `value` outside the file that holds `isFilled`, and no code uses `chrome.storage.sync`
     - _Requirements: 1.6, 3.11, 6.1, 13.3, 16.16_
 
-  - [ ] 1.3 Write the steering documents
+  - [x] 1.3 Write the steering documents
     - `.kiro/steering/plain-language.md`, always included: grade 7 or lower, short sentences, Calm_Style, likelihood words in scam claims, no Microsoft_Mark in Built_In_Text, and the rule that the Ghost acts only through the User
     - `.kiro/steering/accessibility.md`, included for `src/ui/**` and `src/panel/**`: the WCAG 2.2 A and AA checklist in design.md "Steering documents"
     - _Requirements: 16.4_
