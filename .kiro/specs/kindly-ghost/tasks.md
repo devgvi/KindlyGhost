@@ -52,7 +52,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - _Requirements: 1.2, 2.8, 8.12, 8.19_
 
 - [ ] 3. Build the Interruption_Governor
-  - [ ] 3.1 Implement `struggleConfidence()` and `decide()`
+  - [x] 3.1 Implement `struggleConfidence()` and `decide()`
     - Write both as pure functions in `src/governor/`, with the nine ordered rules, `retryAt`, and the clock-change rule from design.md
     - Unit-test each deny reason and the rule order
     - _Requirements: 1.7, 1.8, 1.9, 1.10, 2.6, 3.1, 3.4, 3.5, 3.8, 3.9, 3.11, 3.13_
