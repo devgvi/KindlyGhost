@@ -45,7 +45,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - Record each result and the chosen option in `spikes/model-voice/FINDINGS.md`
     - _Requirements: 7.8, 7.11, 12.1, 12.2_
 
-  - [ ] 2.2 Probe pointerdown on disabled buttons and the overlay under a modal dialog
+  - [x] 2.2 Probe pointerdown on disabled buttons and the overlay under a modal dialog
     - With Playwright pages in `spikes/dom/`, check whether trusted `pointerdown` events fire on a disabled `<button>`, and choose the Rage_Click event source from the result
     - Check whether a `popover="manual"` overlay host stays operable while the Page shows a modal `<dialog>`, whether moving the host into the open dialog fixes it, and whether re-showing it on `fullscreenchange` keeps it in front
     - Record each result and the chosen option in `spikes/dom/FINDINGS.md`
@@ -245,7 +245,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - _Requirements: 16.7_
 
   - [ ] 8.3 Build the overlay host and its styles
-    - In `src/ui/overlay.ts`, append a `popover="manual"` host with a closed shadow root to `document.documentElement`, show it with `showPopover()`, re-attach it if the Page removes it, re-show it on `fullscreenchange`, and handle modal dialogs as task 2.2 chose
+    - In `src/ui/overlay.ts`, append a `popover="manual"` host with a closed shadow root to `document.documentElement`, show it with `showPopover()`, re-attach it if the Page removes it, and when a modal dialog opens or closes or full screen starts or ends, move it into the newest one or back and show it again, as `spikes/dom/FINDINGS.md` describes
     - Use constructed stylesheets with `all: initial`, a `px` font size of BASE_FONT_PX × Text_Size / 100 with `em` inside, BUBBLE_FONT on an opaque background with colors of at least 4.5:1, `overflow-wrap: anywhere`, `pointer-events: none` except on the Ghost and the bubble, and no motion while reduced motion is on
     - _Requirements: 2.8, 8.19, 14.5, 14.6, 14.7, 14.9, 14.10_
 

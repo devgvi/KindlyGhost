@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spike: presses on disabled controls</title>
+    <style>
+      button, input { display: block; margin: 12px; font: 18px sans-serif; padding: 10px; }
+    </style>
+  </head>
+  <body>
+    <button id="enabled">Enabled button</button>
+    <button id="disabled" disabled>Disabled button</button>
+    <button id="disabled-with-span" disabled><span id="inner-span">Disabled button with a span inside</span></button>
+    <input id="disabled-submit" type="submit" value="Disabled submit input" disabled />
+    <input id="disabled-text" type="text" aria-label="Disabled text field" disabled />
+    <fieldset disabled><button id="in-disabled-fieldset">Button in a disabled fieldset</button></fieldset>
+    <button id="aria-disabled" aria-disabled="true">Button with aria-disabled</button>
+    <script>
+      // Capture-phase listeners on window, as the Watcher uses.
+      window.events = [];
+      for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click']) {
+        window.addEventListener(
+          type,
+          (event) =>
+            window.events.push({
+              type,
+              target: event.target.id || event.target.tagName,
+              trusted: event.isTrusted,
+              button: event.button,
+              detail: event.detail,
+              pointerType: event.pointerType ?? null,
+            }),
+          true,
+        );
+      }
+    </script>
+  </body>
+</html>
