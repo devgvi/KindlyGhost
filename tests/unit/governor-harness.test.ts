@@ -3,15 +3,17 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { decide } from '../../src/governor/decide.ts';
-import { ROLLING_HOUR_MS } from '../../src/shared/constants.ts';
+import { DISMISS_COOLDOWN_MS, ROLLING_HOUR_MS } from '../../src/shared/constants.ts';
 import {
   HOUR,
+  MINUTE,
   SECOND,
   T0,
   allowableDecideInput,
   isDecision,
   runHost,
   type DecisionEntry,
+  type EventEntry,
   type HostEvent,
   type LogEntry,
   type Scenario,
@@ -80,6 +82,28 @@ describe('runHost', () => {
     expect(decisions.find((entry) => entry.input.now === T0 + 3 * SECOND)?.decision).toEqual({ allow: false, reason: 'confidence' });
     // The offer made before the restart still counts against the Offer_Budget of 2.
     expect(decisions.at(-1)?.decision).toEqual({ allow: false, reason: 'budget', retryAt: T0 + SECOND + ROLLING_HOUR_MS });
+  });
+
+  it('sets the clock back past a running cooldown, but never into one that has ended', () => {
+    const offerThenDismiss: HostEvent[] = [
+      { after: SECOND, kind: 'signal', tab: 0, type: 'rage-click', count: 1 },
+      { after: SECOND, kind: 'respond', response: 'dismiss' },
+    ];
+    const dismissedAt = T0 + 2 * SECOND;
+    const clockAfterJump = (events: HostEvent[]): number | undefined =>
+      runHost(scenario([...offerThenDismiss, ...events])).find(
+        (entry): entry is EventEntry => entry.type === 'event' && entry.event.kind === 'clock-jump',
+      )?.now;
+
+    // One minute into the cooldown, the clock can go back a full hour.
+    expect(clockAfterJump([{ after: MINUTE, kind: 'clock-jump', by: -HOUR }])).toBe(dismissedAt + MINUTE - HOUR);
+    // Once the cooldown has ended, the clock stops at its end.
+    expect(
+      clockAfterJump([
+        { after: 11 * MINUTE, kind: 'tick' },
+        { after: SECOND, kind: 'clock-jump', by: -HOUR },
+      ]),
+    ).toBe(dismissedAt + DISMISS_COOLDOWN_MS);
   });
 
   it('denies every tab while one tab shows a Speech_Bubble, and allows only a Visible_Page', () => {

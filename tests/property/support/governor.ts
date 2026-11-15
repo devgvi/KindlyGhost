@@ -161,7 +161,7 @@ export type EventBody =
   | { kind: 'settings'; offerBudget: number; quietMode: boolean }
   | { kind: 'restart' }                                                // Chrome restarts and restores the tabs
   | { kind: 'tick' }                                                   // time passes
-  | { kind: 'clock-jump'; by: number };                                // the computer's clock is set back by `by` ms
+  | { kind: 'clock-jump'; by: number };                                // the computer's clock is set back by `by` ms (see runHost)
 export type EventKind = EventBody['kind'];
 /** An event, `after` ms of real time after the previous one. */
 export type HostEvent = EventBody & { after: number };
@@ -176,6 +176,12 @@ export interface ScenarioOptions {
   /** Changes to DEFAULT_WEIGHTS, such as { 'clock-jump': 3 }. A weight of 0 leaves the event out. */
   weights?: Partial<Record<EventKind, number>>;
   maxEvents?: number;
+  /** Real time between events, in place of the default mix of the same instant up to 70 minutes. */
+  after?: fc.Arbitrary<number>;
+  /** How many of PAGE_KEYS the tabs use, from the first. Fewer Pages put the same Page in more tabs. */
+  pages?: number;
+  /** The starting settings and those that settings events choose, in place of the default mix. */
+  settings?: fc.Arbitrary<{ offerBudget: number; quietMode: boolean }>;
 }
 
 /** How often each event kind is generated. Clock jumps are off, so times never go down. */
@@ -198,7 +204,6 @@ export const DEFAULT_WEIGHTS: Readonly<Record<EventKind, number>> = {
 };
 
 const tabIndex = fc.nat(2 * MAX_TABS);
-const pageIndex = fc.nat(PAGE_KEYS.length - 1);
 const windowIndex = fc.nat(WINDOWS - 1);
 /** Small budgets are reached often, so they are the most likely. */
 const offerBudgetArb = fc.oneof(
@@ -216,7 +221,13 @@ const afterArb = fc.oneof(
   { weight: 1, arbitrary: fc.integer({ min: 20 * MINUTE, max: 70 * MINUTE }) },
 );
 
-const BODIES: { readonly [K in EventKind]: fc.Arbitrary<Extract<EventBody, { kind: K }>> } = {
+const defaultSettings = fc.record({ offerBudget: offerBudgetArb, quietMode: quietModeArb });
+
+/** The events, with Page indexes from pageIndex and settings from settingsArb. */
+const bodies = (
+  pageIndex: fc.Arbitrary<number>,
+  settingsArb: fc.Arbitrary<{ offerBudget: number; quietMode: boolean }>,
+): { readonly [K in EventKind]: fc.Arbitrary<Extract<EventBody, { kind: K }>> } => ({
   signal: fc.record({
     kind: fc.constant('signal' as const),
     tab: tabIndex,
@@ -233,23 +244,30 @@ const BODIES: { readonly [K in EventKind]: fc.Arbitrary<Extract<EventBody, { kin
   'close-bubble': fc.record({ kind: fc.constant('close-bubble' as const), tab: tabIndex }),
   summon: fc.record({ kind: fc.constant('summon' as const), tab: tabIndex, source: fc.constantFrom('toolbar' as const, 'shortcut' as const) }),
   'scam-warning': fc.record({ kind: fc.constant('scam-warning' as const), tab: tabIndex }),
-  settings: fc.record({ kind: fc.constant('settings' as const), offerBudget: offerBudgetArb, quietMode: quietModeArb }),
+  settings: settingsArb.map((settings) => ({ kind: 'settings' as const, ...settings })),
   restart: fc.record({ kind: fc.constant('restart' as const) }),
   tick: fc.record({ kind: fc.constant('tick' as const) }),
-  'clock-jump': fc.record({ kind: fc.constant('clock-jump' as const), by: fc.integer({ min: -3 * HOUR, max: -1 }) }),
-};
+  'clock-jump': fc.record({
+    kind: fc.constant('clock-jump' as const),
+    // Small changes stay inside a 10-minute cooldown, and large ones go back past its start.
+    by: fc.oneof(fc.integer({ min: -10 * MINUTE, max: -1 }), fc.integer({ min: -3 * HOUR, max: -10 * MINUTE })),
+  }),
+});
 
 /** A starting set of tabs and settings, then a sequence of events. */
 export function scenarioArb(options: ScenarioOptions = {}): fc.Arbitrary<Scenario> {
   const weights = { ...DEFAULT_WEIGHTS, ...options.weights };
+  const pageIndex = fc.nat(Math.min(options.pages ?? PAGE_KEYS.length, PAGE_KEYS.length) - 1);
+  const settingsArb = options.settings ?? defaultSettings;
+  const arbitraries = bodies(pageIndex, settingsArb);
   const kinds = (Object.keys(weights) as EventKind[]).filter((kind) => weights[kind] > 0);
-  const body = fc.oneof(...kinds.map((kind): fc.WeightedArbitrary<EventBody> => ({ weight: weights[kind], arbitrary: BODIES[kind] })));
+  const body = fc.oneof(...kinds.map((kind): fc.WeightedArbitrary<EventBody> => ({ weight: weights[kind], arbitrary: arbitraries[kind] })));
   return fc.record({
     tabs: fc.array(fc.record({ window: windowIndex, page: pageIndex }), { minLength: 1, maxLength: 4 }),
-    settings: fc.record({ offerBudget: offerBudgetArb, quietMode: quietModeArb }),
+    settings: settingsArb,
     // `size: 'max'` lets lengths reach maxLength, which fast-check's default size would cap near 10.
     events: fc.array(
-      fc.tuple(afterArb, body).map(([after, event]): HostEvent => ({ ...event, after })),
+      fc.tuple(options.after ?? afterArb, body).map(([after, event]): HostEvent => ({ ...event, after })),
       { minLength: 1, maxLength: options.maxEvents ?? 120, size: 'max' },
     ),
   });
@@ -304,12 +322,27 @@ interface TabModel {
  * Two times move separately: real time, which runs the content scripts' timers, and the
  * computer's clock, which gives `now`. They differ by `offset`, which changes only when the
  * clock is set back, so a retry waits the real time it planned, as a setTimeout() would.
+ *
+ * Setting the clock back never goes past the end of a cooldown that has already ended. The
+ * properties cover clock changes during a cooldown (Property 3), and once a cooldown has ended
+ * the host may prune its Dismissal (src/governor/state.ts), so an older clock reading could
+ * no longer find it.
  */
 export function runHost(scenario: Scenario): LogEntry[] {
   const log: LogEntry[] = [];
   let real = 0;
   let offset = T0;
   const clock = (): number => real + offset;
+  /** The clock time of each Dismissal whose cooldown has not ended yet. */
+  let running: number[] = [];
+  /** The latest end of a cooldown that has ended, which the clock never goes back past. */
+  let floor = Number.NEGATIVE_INFINITY;
+  const noteClock = (now: number): void => {
+    for (const dismissedAt of running) {
+      if (now >= dismissedAt + DISMISS_COOLDOWN_MS) floor = Math.max(floor, dismissedAt + DISMISS_COOLDOWN_MS);
+    }
+    running = running.filter((dismissedAt) => now < dismissedAt + DISMISS_COOLDOWN_MS);
+  };
   let record: GovernorRecord = emptyRecord();
   let settings = { ...scenario.settings };
   let signals: Record<string, StruggleSignal[]> = {};
@@ -346,6 +379,7 @@ export function runHost(scenario: Scenario): LogEntry[] {
 
   const ask = (tab: TabModel): void => {
     const now = clock();
+    noteClock(now);
     const input: DecideInput = {
       pageKey: tab.pageKey,
       signals: signals[tab.pageKey] ?? [],
@@ -386,6 +420,7 @@ export function runHost(scenario: Scenario): LogEntry[] {
     runWakeups(target);
     real = target;
     const now = clock();
+    noteClock(now);
     const before = record;
     let pageKey: string | undefined;
     let recorded: EventEntry['recorded'];
@@ -455,6 +490,7 @@ export function runHost(scenario: Scenario): LogEntry[] {
         if (event.response === 'dismiss') {
           record = recordDismissal(record, tab.pageKey, now);
           recorded = 'dismissal';
+          running.push(now);
         }
         break;
       }
@@ -497,7 +533,7 @@ export function runHost(scenario: Scenario): LogEntry[] {
       case 'tick':
         break;
       case 'clock-jump':
-        offset += event.by;
+        offset = Math.max(offset + event.by, Math.min(offset, floor - real));
         break;
     }
 
