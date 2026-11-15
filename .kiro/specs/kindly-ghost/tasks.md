@@ -57,7 +57,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - Unit-test each deny reason and the rule order
     - _Requirements: 1.7, 1.8, 1.9, 1.10, 2.6, 3.1, 3.4, 3.5, 3.8, 3.9, 3.11, 3.13_
 
-  - [ ] 3.2 Implement the pure Governor_State transitions
+  - [x] 3.2 Implement the pure Governor_State transitions
     - In `src/governor/state.ts`, add the offer, Summon, and Dismissal updates, pruning that keeps times later than `now`, and a parser that returns `null` for an invalid stored `governor` record
     - The service worker host and the property-test harness both use these functions
     - _Requirements: 1.10, 2.6, 3.1, 3.7, 3.13_
