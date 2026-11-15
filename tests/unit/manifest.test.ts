@@ -7,43 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-
-/**
- * Microsoft_Mark (requirements.md glossary): "Microsoft", "Office Assistant", the names of
- * the Office Assistant characters, and the paperclip emoji, in any letter case and also
- * inside a longer word. Character names: https://en.wikipedia.org/wiki/Office_Assistant
- */
-const MICROSOFT_MARKS = [
-  'Microsoft',
-  'Office Assistant',
-  'Clippit',
-  'Clippy',
-  'The Dot',
-  'The Genius',
-  'Hoverbot',
-  'Kairu',
-  'Office Logo',
-  'Mother Nature',
-  'Power Pup',
-  'Scribble',
-  'Will',
-  'F1',
-  'Links',
-  'Rocky',
-  'Merlin',
-  'Bosgrove',
-  'Earl',
-  'Max',
-  'Saeko Sensei',
-  'The Monkey King',
-  'Manma-chan',
-  '📎',
-];
-
-function microsoftMarksIn(text: string): string[] {
-  const lower = text.toLowerCase();
-  return MICROSOFT_MARKS.filter((mark) => lower.includes(mark.toLowerCase()));
-}
+import { findMicrosoftMarks } from '../../src/shared/microsoft-marks.ts';
 
 function cspDirectives(policy: string): Map<string, string[]> {
   const directives = new Map<string, string[]>();
@@ -84,7 +48,7 @@ describe('built manifest', () => {
       ...Object.values(manifest.commands ?? {}).map((command) => command.description),
     ].filter((text) => text !== undefined);
     expect(shown.length).toBeGreaterThan(0);
-    for (const text of shown) expect(microsoftMarksIn(text), text).toEqual([]);
+    for (const text of shown) expect(findMicrosoftMarks(text), text).toEqual([]);
   });
 
   it('Summons the Ghost from the toolbar button, which has no popup (4.2)', () => {

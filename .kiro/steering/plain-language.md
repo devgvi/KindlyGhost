@@ -42,8 +42,8 @@ Kindly Ghost is for adults aged 65 and over and other non-technical people, so e
 
 ## No Microsoft_Mark
 
-- Built_In_Text never contains a Microsoft_Mark (15.3, 15.5): the words "Microsoft" and "Office Assistant", the paperclip emoji, or the name of an Office Assistant character, in any letter case and also inside a longer word. MICROSOFT_MARKS in `tests/unit/manifest.test.ts` lists the names.
-- Some of those names are everyday words, such as "Will", "Links", "Max", and "Earl". As the rule reads now, Built_In_Text therefore cannot contain words like "will", "links", "maximum", or "early" either.
+- Built_In_Text never contains a Microsoft_Mark (15.3, 15.5): the words "Microsoft" and "Office Assistant", the paperclip emoji, or the name of an Office Assistant character. `findMicrosoftMarks()` in `src/shared/microsoft-marks.ts` catches the marks that count in any letter case, even inside a longer word.
+- Character names that are everyday words, such as "Will", "Links", and "Max", count only when the text uses them as a character's name. Ordinary words like "will" and "links" are fine.
 - The product and the project are only ever called "Kindly Ghost" (15.3, 15.7).
 - The Helper may repeat a Microsoft_Mark only when the current Page_Outline contains it (15.6).
 

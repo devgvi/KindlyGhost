@@ -172,7 +172,7 @@ None.
 - **Property_Test_Suite**: The property-based tests, written with a JavaScript property-testing library such as fast-check, for the correctness properties in the design document.
 - **Project_Story**: The README, demo video, Kiro write-up, and blog and social posts for the hackathon entry.
 - **Project_Team**: The people who build the hackathon entry.
-- **Microsoft_Mark**: The words "Microsoft" and "Office Assistant" and the names of the Office Assistant characters, in any letter case and also inside a longer word, and the paperclip emoji (📎).
+- **Microsoft_Mark**: The words "Microsoft" and "Office Assistant", the paperclip emoji (📎), and the names of the Office Assistant characters. "Microsoft", "Office Assistant", and the character names that are not everyday words, such as "Clippit" and "Hoverbot", count in any letter case and also inside a longer word. Character names that are everyday words or common names, such as "Will", "Links", "Max", "Rocky", and "Merlin", count only where the text uses them as the name of an Office Assistant character.
 - **Built_In_Text**: Text in the Ghost_Extension's own files that Chrome, the Ghost_UI, or the Caregiver_Panel shows or reads aloud, such as the extension name and description, the toolbar tooltip, button labels, the Offer_Message, and the fixed wording of Scam_Warnings and Caregiver_Messages. Brand_List entries are not Built_In_Text.
 
 ## Requirements
