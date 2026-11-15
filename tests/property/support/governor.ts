@@ -206,7 +206,7 @@ export const DEFAULT_WEIGHTS: Readonly<Record<EventKind, number>> = {
 const tabIndex = fc.nat(2 * MAX_TABS);
 const windowIndex = fc.nat(WINDOWS - 1);
 /** Small budgets are reached often, so they are the most likely. */
-const offerBudgetArb = fc.oneof(
+export const offerBudgetArb = fc.oneof(
   { weight: 1, arbitrary: fc.constant(0) },
   { weight: 6, arbitrary: fc.integer({ min: 1, max: 3 }) },
   { weight: 2, arbitrary: fc.integer({ min: 4, max: 10 }) },

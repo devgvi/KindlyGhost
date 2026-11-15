@@ -77,7 +77,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - **Validates: Requirements 2.6**
     - Write `tests/property/property-03.test.ts`
 
-  - [ ] 3.6 Write property test for Property 4: Quiet mode
+  - [x] 3.6 Write property test for Property 4: Quiet mode
     - **Property 4: Quiet mode**
     - **Validates: Requirements 3.5**
     - Write `tests/property/property-04.test.ts`
