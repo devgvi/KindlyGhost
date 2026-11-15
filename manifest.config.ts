@@ -1,4 +1,5 @@
 import pkg from './package.json' with { type: 'json' };
+import { SUMMON_COMMAND, SUMMON_SUGGESTED_KEY } from './src/shared/constants.ts';
 
 /**
  * The extension manifest. vite.config.ts writes it to manifest.json in the build output.
@@ -31,8 +32,8 @@ export const manifest = {
     open_in_tab: true,
   },
   commands: {
-    'summon-ghost': {
-      suggested_key: { default: 'Alt+Shift+H' },
+    [SUMMON_COMMAND]: {
+      suggested_key: { default: SUMMON_SUGGESTED_KEY },
       description: 'Ask Kindly Ghost for help with this page',
     },
   },

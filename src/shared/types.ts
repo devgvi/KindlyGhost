@@ -1,0 +1,175 @@
+// Shared data types (design.md "Data Models"). [local] marks data saved in chrome.storage.local,
+// which survives restarts and never syncs, and [session] marks data in chrome.storage.session,
+// which Chrome clears when it closes. Unmarked data stays in memory. No type here has a
+// property for a form field value (Requirement 6 criteria 1 to 3).
+
+// Watcher and Interruption_Governor
+
+export type SignalType = 'hesitation' | 'rage-click' | 'repeated-error' | 'abandoned-form';
+
+export interface StruggleSignal {                // [session] in `signals`
+  type: SignalType;
+  pageKey: string;
+  time: number;                                  // when the signal's condition was met, epoch ms
+  weight: number;                                // SIGNAL_WEIGHTS[type]
+}
+
+export interface GovernorState {
+  offerTimes: number[];                          // [local] time of each recent Unsolicited_Offer, a list and not a counter
+  dismissedAt: Record<string, number>;           // [local] time of the last Dismissal per Page_Key
+  resetAt: Record<string, number>;               // [local] time of the latest Unsolicited_Offer or Summon per Page_Key
+  activeTyping: boolean;                         // true while any [session] TabRecord has `typing` set; never in local
+}                                                // Quiet_Mode and the Offer_Budget come from Settings
+
+export type GovernorRecord = Omit<GovernorState, 'activeTyping'>;   // [local] under the `governor` key
+
+export interface DecideInput {
+  pageKey: string;
+  signals: readonly StruggleSignal[];            // this Page's signals, from chrome.storage.session
+  state: GovernorState | null;                   // null when it cannot be read or fails validation (3.13)
+  settings: { offerBudget: number; quietMode: boolean } | null;  // null as for state
+  visible: boolean;                              // the Page is a Visible_Page
+  speechBubbleShown: boolean;                    // a Speech_Bubble is shown on any Page, visible or not
+  now: number;                                   // epoch ms, read by the host
+}
+
+export type GovernorInput = DecideInput;
+
+export type DenyReason = 'unreadable' | 'quiet' | 'typing' | 'hidden' | 'bubble' | 'budget' | 'cooldown' | 'confidence';
+
+export type Decision = { allow: true } | { allow: false; reason: DenyReason; retryAt?: number };
+
+// Page_Outline and the Helper
+
+export type FieldKind = 'sensitive' | 'payment' | null;
+
+export interface OutlineControl {                // a button, link, or other control
+  selector: string;
+  label: string;
+  submit?: boolean;
+}
+
+export interface OutlineField extends OutlineControl {
+  type: string;
+  required: boolean;
+  filled: boolean;                               // from isFilled(); the field's value itself is never read
+  kind: FieldKind;
+  hasError: boolean;
+}
+
+export interface PageOutline {                   // never stored; holds no field values, and its text is already redacted
+  domain: string;
+  title: string;
+  headings: { level: number; text: string }[];
+  text: string[];
+  forms: { selector: string | null; fields: OutlineField[]; buttons: OutlineControl[] }[];  // null: fields outside any form
+  dialogs: { selector: string; text: string; cookie: boolean; buttons: OutlineControl[] }[];
+  buttons: OutlineControl[];
+  links: (OutlineControl & { host: string })[];
+  formErrors: string[];
+}
+
+export type HelpTask = 'summary' | 'steps';
+
+export interface PageSummary {                   // SummaryAnswer joined, or with ADVICE_SENTENCE as the want
+  text: string;
+  safetyNote?: string;
+}
+
+export interface GuidanceStep {
+  selector: string;
+  instruction: string;
+  fieldKind: FieldKind;
+  safetyNote?: string;
+}
+
+export type ModelLocation = 'on-device' | 'cloud';
+
+export type OnDeviceStatus = 'ready' | 'needs a download' | 'downloading' | 'cannot run';   // [session] `onDeviceStatus`
+
+// Scam_Detector and Warning_History
+
+export type StretchWarningName =
+  | 'insecure-page'
+  | 'scam-payment'
+  | 'remote-access'
+  | 'one-time-code'
+  | 'pressure-language'
+  | 'unexpected-download'
+  | 'email-link'
+  | 'checkout-check';
+
+export type WarningType = 'lookalike-site' | 'tech-support' | StretchWarningName;
+
+/** The two required Scam_Warnings, which every build has. */
+export type CoreWarningType = Exclude<WarningType, StretchWarningName>;
+
+export interface PageFacts {                     // ScamRule.check() input, built in the content script, never stored or sent
+  host: string;
+  protocol: string;
+  text: string;                                  // the visible text, redacted
+  techPhrase: boolean;
+  phone: boolean;
+  fullscreen: boolean;
+  countdown: boolean;
+  unloadTrap: boolean;
+  fields: { kind: FieldKind; editable: boolean }[];   // Stretch_Warning modules add optional facts by declaration merging
+}
+
+export interface ScamFinding {                   // a match at or above SCAM_AMBIGUOUS_SCORE
+  type: WarningType;
+  score: number;
+  band: 'clear' | 'ambiguous';
+  text: string;
+  brand?: string;
+}
+
+export interface ShownWarning {                  // `id` becomes the Warning_History entry id
+  id: string;
+  type: WarningType;
+  text: string;
+  brand?: string;
+  shownAt: number;
+}
+
+export type ClosedWarnings = Record<string, Partial<Record<WarningType, number>>>;   // [local] close time per Page_Key and type
+
+export interface WarningHistoryEntry {           // [local] in `warningHistory`
+  id: string;
+  shownAt: number;
+  domain: string;                                // location.hostname, never the full URL
+  type: WarningType;
+  text: string;
+}
+
+export interface CaregiverMessage {              // the Message_Preview, never stored
+  text: string;
+  links: { via: 'email' | 'sms'; href: string }[];
+  missing: ('email address' | 'phone number')[];
+}
+
+// Settings and per-tab state
+
+export interface Settings {                      // [local] every field, under the `settings` key
+  offerBudget: number;
+  hesitationMs: number;
+  abandonMs: number;
+  voiceOutput: boolean;
+  textSize: number;
+  quietMode: boolean;
+  modelLocation: ModelLocation;
+  cloudApiKey: string;
+  caregiver: { name: string; email: string; phone: string };
+}
+
+/** What `page-start` and `settings-changed` carry to tabs: no API key and no contacts (13.4). */
+export type TabSettings = Omit<Settings, 'cloudApiKey' | 'caregiver'> & { summonShortcut: string };
+
+export interface TabRecord {                     // [session] per tab, in `tabs`
+  pageKey: string;
+  typing: boolean;
+  bubbleShown: boolean;
+  consentPageKey: string | null;                 // the Page_Key with Share_Consent in this tab
+  guiding: boolean;                              // Show_Me_Mode or the 5.8 message is shown
+  errorPrints: string[];                         // hashed Form_Error fingerprints for Repeated_Error
+}

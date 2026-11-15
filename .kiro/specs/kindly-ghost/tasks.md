@@ -25,7 +25,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - `.kiro/steering/accessibility.md`, included for `src/ui/**` and `src/panel/**`: the WCAG 2.2 A and AA checklist in design.md "Steering documents"
     - _Requirements: 16.4_
 
-  - [ ] 1.4 Add the shared types, constants, messages, and helpers
+  - [x] 1.4 Add the shared types, constants, messages, and helpers
     - Write `src/shared/types.ts` with every Data Models type, and `src/shared/messages.ts` with the message types, none with a property for a form field value
     - Write `src/shared/constants.ts` with every Tunable value except the build-time snapshots (PUBLIC_SUFFIXES, CONFUSABLES, LOOKALIKE_ALLOW); keep other Built_In_Text in per-module `text.ts` files so later checks can scan it
     - Add `pageKeyOf()`, `redactNumbers()`, and the whole-word list matcher, with unit tests for trailing slashes, Luhn-valid and invalid numbers, and camelCase words
