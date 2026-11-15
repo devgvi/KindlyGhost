@@ -67,7 +67,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - **Validates: Requirements 3.1, 3.7**
     - Write `tests/property/property-01.test.ts`, plus `tests/property/support/governor.ts` with the `DecideInput` and event-sequence generators (tabs, Page_Keys, signal bursts, offers, Summons, Scam_Warnings, setting changes, restarts, clock jumps) and the host harness that properties 2 to 4 and 10 to 12 reuse
 
-  - [ ] 3.4 Write property test for Property 2: Typing
+  - [x] 3.4 Write property test for Property 2: Typing
     - **Property 2: Typing**
     - **Validates: Requirements 3.4**
     - Write `tests/property/property-02.test.ts`
