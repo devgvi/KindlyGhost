@@ -6,7 +6,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
 
 ## Tasks
 
-- [ ] 1. Scaffold the extension and the repository
+- [x] 1. Scaffold the extension and the repository
   - [x] 1.1 Create the TypeScript, Vite, and Manifest V3 project
     - Add `package.json`, `tsconfig.json`, and a Vite build with entries for the service worker (`src/background/index.ts`), the content script (`src/content.ts`), and the options page (`src/panel/`)
     - Write the manifest from design.md "Manifest permissions": name and toolbar title "Kindly Ghost", `options_ui` with `open_in_tab`, the `summon-ghost` command (Alt+Shift+H), `storage`, `scripting`, the `<all_urls>` content script at `document_start` in the top frame, the `connect-src` policy, no `web_accessible_resources`, and no microphone
@@ -31,7 +31,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - Add `pageKeyOf()`, `redactNumbers()`, and the whole-word list matcher, with unit tests for trailing slashes, Luhn-valid and invalid numbers, and camelCase words
     - _Requirements: 2.6, 6.3, 6.11, 8.15_
 
-  - [ ] 1.5 Add the settings and storage layer
+  - [x] 1.5 Add the settings and storage layer
     - Add DEFAULT_SETTINGS, `readSettings()`, and `TabSettings` (no API key or contacts, plus `summonShortcut` from `chrome.commands.getAll()`) in `src/shared/settings.ts`
     - Add service worker helpers for the design's `chrome.storage.local` and `chrome.storage.session` keys, and a typed `chrome` fake for tests
     - On `runtime.onInstalled`, write DEFAULT_SETTINGS on install, fill only missing keys on update, and run migrations up to SCHEMA_VERSION; answer `page-start` with TabSettings

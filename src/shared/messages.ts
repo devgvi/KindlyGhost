@@ -24,7 +24,6 @@ export interface PageStartMessage {
 export interface PageStartReply {
   settings: TabSettings;
   closedWarnings: WarningType[];                 // types closed for this Page_Key within WARNING_HOLDBACK_MS (8.15)
-  visible: boolean;                              // whether the Page is a Visible_Page
 }
 
 /** Service worker to every tab, after a setting changes (13.4). */
