@@ -92,7 +92,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - **Validates: Requirements 1.7, 1.8, 1.9, 1.10**
     - Write `tests/property/property-11.test.ts`
 
-  - [ ] 3.9 Write property test for Property 12: Bubble-shown denial and fail-closed reads
+  - [x] 3.9 Write property test for Property 12: Bubble-shown denial and fail-closed reads
     - **Property 12: Bubble-shown denial and fail-closed reads**
     - **Validates: Requirements 3.8, 3.9, 3.13**
     - Write `tests/property/property-12.test.ts`
