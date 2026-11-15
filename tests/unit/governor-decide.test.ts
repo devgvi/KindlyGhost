@@ -10,6 +10,7 @@ import {
   SIGNAL_WEIGHTS,
 } from '../../src/shared/constants.ts';
 import type { DecideInput, DenyReason, GovernorState, SignalType, StruggleSignal } from '../../src/shared/types.ts';
+import { deepFreeze } from '../support/deep-freeze.ts';
 
 const NOW = Date.UTC(2026, 10, 13, 12, 0, 0);
 const MINUTE = 60_000;
@@ -254,14 +255,6 @@ describe('struggleConfidence (1.7, 1.10)', () => {
 });
 
 describe('purity (3.11)', () => {
-  function deepFreeze<T>(value: T): T {
-    if (typeof value === 'object' && value !== null) {
-      for (const child of Object.values(value)) deepFreeze(child);
-      Object.freeze(value);
-    }
-    return value;
-  }
-
   it('reads no clock, changes nothing in its input, and gives the same decision each time', () => {
     const clock = vi.spyOn(Date, 'now');
     const input = deepFreeze(

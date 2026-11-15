@@ -82,7 +82,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - **Validates: Requirements 3.5**
     - Write `tests/property/property-04.test.ts`
 
-  - [ ] 3.7 Write property test for Property 10: Governor determinism
+  - [x] 3.7 Write property test for Property 10: Governor determinism
     - **Property 10: Governor determinism**
     - **Validates: Requirements 3.11**
     - Write `tests/property/property-10.test.ts`

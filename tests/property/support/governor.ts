@@ -69,30 +69,61 @@ const offsetArb = fc.oneof(
     ),
   },
 );
-const timesByPageArb = fc.dictionary(pageKeyArb, offsetArb, { noNullPrototype: true });
+export interface DecideInputOptions {
+  /** The Page_Keys to use, in place of PAGE_KEYS. */
+  pageKey?: fc.Arbitrary<string>;
+  /** Long lists: up to 300 signals, 50 offer times, and 60 Page_Keys per record, in place of about 12. */
+  long?: boolean;
+}
 
-/** Any DecideInput, including null state or settings, long signal lists, and times later than now. */
-export const anyDecideInput: fc.Arbitrary<DecideInput> = fc
-  .record({
-    pageKey: pageKeyArb,
-    now: fc.integer({ min: T0 - 24 * HOUR, max: T0 + 24 * HOUR }),
-    signals: fc.array(fc.record({ type: fc.constantFrom(...SIGNAL_TYPES), pageKey: pageKeyArb, offset: offsetArb }), {
-      maxLength: 12,
-    }),
-    state: fc.option(
-      fc.record({
-        offerTimes: fc.array(offsetArb, { maxLength: 12 }),
-        dismissedAt: timesByPageArb,
-        resetAt: timesByPageArb,
-        activeTyping: fc.boolean(),
-      }),
-      { freq: 10 },
-    ),
-    settings: fc.option(fc.record({ offerBudget: fc.integer({ min: 0, max: 10 }), quietMode: fc.boolean() }), { freq: 10 }),
-    visible: fc.boolean(),
-    speechBubbleShown: fc.boolean(),
-  })
-  .map(({ now, signals, state, ...rest }) => ({
+/** Any DecideInput, including null state or settings, and times later than now. */
+export function anyDecideInputWith(options: DecideInputOptions = {}): fc.Arbitrary<DecideInput> {
+  const pageKey = options.pageKey ?? pageKeyArb;
+  // `size: 'max'` lets lengths reach the maximum, which fast-check's default size would cap near 10.
+  const long = options.long === true;
+  const list = <T>(item: fc.Arbitrary<T>, maxLength: number): fc.Arbitrary<T[]> =>
+    fc.array(item, long ? { maxLength, size: 'max' } : { maxLength: 12 });
+  const timesByPage = fc.dictionary(pageKey, offsetArb, long ? { noNullPrototype: true, maxKeys: 60, size: 'max' } : { noNullPrototype: true });
+  // fast-check builds about half its objects without a prototype unless told not to. Real
+  // inputs come from chrome.storage and the host, and are plain objects.
+  const plain = { noNullPrototype: true } as const;
+  return fc
+    .record({
+      pageKey,
+      now: fc.integer({ min: T0 - 24 * HOUR, max: T0 + 24 * HOUR }),
+      signals: list(fc.record({ type: fc.constantFrom(...SIGNAL_TYPES), pageKey, offset: offsetArb }, plain), 300),
+      state: fc.option(
+        fc.record({
+          offerTimes: list(offsetArb, 50),
+          dismissedAt: timesByPage,
+          resetAt: timesByPage,
+          activeTyping: fc.boolean(),
+        }, plain),
+        { freq: 10 },
+      ),
+      settings: fc.option(fc.record({ offerBudget: fc.integer({ min: 0, max: 10 }), quietMode: fc.boolean() }, plain), { freq: 10 }),
+      visible: fc.boolean(),
+      speechBubbleShown: fc.boolean(),
+    }, plain)
+    .map(toDecideInput);
+}
+
+/** Turns generated offsets into times around the generated now. */
+function toDecideInput({
+  now,
+  signals,
+  state,
+  ...rest
+}: {
+  pageKey: string;
+  now: number;
+  signals: { type: SignalType; pageKey: string; offset: number }[];
+  state: { offerTimes: number[]; dismissedAt: Record<string, number>; resetAt: Record<string, number>; activeTyping: boolean } | null;
+  settings: { offerBudget: number; quietMode: boolean } | null;
+  visible: boolean;
+  speechBubbleShown: boolean;
+}): DecideInput {
+  return {
     ...rest,
     now,
     signals: signals.map(({ type, pageKey, offset }) => ({ type, pageKey, time: now + offset, weight: SIGNAL_WEIGHTS[type] })),
@@ -105,7 +136,11 @@ export const anyDecideInput: fc.Arbitrary<DecideInput> = fc
             resetAt: mapTimes(state.resetAt, (offset) => now + offset),
             activeTyping: state.activeTyping,
           },
-  }));
+  };
+}
+
+/** Any DecideInput from PAGE_KEYS, with lists of up to about 12 items. */
+export const anyDecideInput: fc.Arbitrary<DecideInput> = anyDecideInputWith();
 
 /** Changes an input as little as needed for every rule to pass, with the given Offer_Budget. */
 function makeAllowable(input: DecideInput, offerBudget: number): DecideInput {

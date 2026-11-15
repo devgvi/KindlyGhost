@@ -13,6 +13,7 @@ import {
 } from '../../src/governor/state.ts';
 import { DISMISS_COOLDOWN_MS, ROLLING_HOUR_MS, SIGNAL_LIFETIME_MS, SIGNAL_WEIGHTS } from '../../src/shared/constants.ts';
 import type { GovernorRecord, SignalType, StruggleSignal } from '../../src/shared/types.ts';
+import { deepFreeze } from '../support/deep-freeze.ts';
 
 const NOW = Date.UTC(2026, 10, 13, 12, 0, 0);
 const MINUTE = 60_000;
@@ -36,14 +37,6 @@ function decideWith(record: GovernorRecord, signals: StruggleSignal[], now: numb
     speechBubbleShown: false,
     now,
   });
-}
-
-function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null) {
-    for (const child of Object.values(value)) deepFreeze(child);
-    Object.freeze(value);
-  }
-  return value;
 }
 
 describe('parseGovernorRecord (3.13)', () => {
