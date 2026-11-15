@@ -62,7 +62,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - The service worker host and the property-test harness both use these functions
     - _Requirements: 1.10, 2.6, 3.1, 3.7, 3.13_
 
-  - [ ] 3.3 Write property test for Property 1: Budget
+  - [x] 3.3 Write property test for Property 1: Budget
     - **Property 1: Budget**
     - **Validates: Requirements 3.1, 3.7**
     - Write `tests/property/property-01.test.ts`, plus `tests/property/support/governor.ts` with the `DecideInput` and event-sequence generators (tabs, Page_Keys, signal bursts, offers, Summons, Scam_Warnings, setting changes, restarts, clock jumps) and the host harness that properties 2 to 4 and 10 to 12 reuse
