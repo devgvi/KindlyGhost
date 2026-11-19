@@ -47,14 +47,17 @@ export interface OutlineControl {                // a button, link, or other con
   selector: string;
   label: string;
   submit?: boolean;
+  header?: true;                                 // a button or link in a header or navigation part of the Page (task 23.6); left out otherwise
 }
 
 export interface OutlineField extends OutlineControl {
   type: string;
+  autocomplete?: string;                         // the autocomplete attribute, in lower case, when the field has one
   required: boolean;
   filled: boolean;                               // from isFilled(); the field's value itself is never read
   kind: FieldKind;
   hasError: boolean;
+  search?: boolean;                              // true when isSearchBox() says it is a search box; left out otherwise
 }
 
 export interface PageOutline {                   // never stored; holds no field values, and its text is already redacted
@@ -63,13 +66,28 @@ export interface PageOutline {                   // never stored; holds no field
   headings: { level: number; text: string }[];
   text: string[];
   forms: { selector: string | null; fields: OutlineField[]; buttons: OutlineControl[] }[];  // null: fields outside any form
-  dialogs: { selector: string; text: string; cookie: boolean; buttons: OutlineControl[] }[];
+  // cookie: its own text names cookies and it has an accept, reject, allow, or settings button.
+  // widget: a fixed chat or help box, not a modal dialog; left out otherwise (task 21.5).
+  dialogs: { selector: string; text: string; cookie: boolean; widget?: boolean; buttons: OutlineControl[] }[];
   buttons: OutlineControl[];
   links: (OutlineControl & { host: string })[];
   formErrors: string[];
 }
 
-export type HelpTask = 'summary' | 'steps';
+export type HelpTask = 'summary' | 'steps' | 'question';
+
+/** One earlier question and its answer from the same Speech_Bubble, kept in memory only (task 23.1). */
+export interface QuestionTurn {
+  question: string;
+  answer: string;
+}
+
+/** The element that answers a question, grounded in the outline (task 23.1). */
+export interface QuestionTarget {
+  selector: string;
+  label: string;                                 // its outline label, or '' for a dialog or a control with none
+  safetyNote?: string;                           // for a Sensitive_Field or Payment_Field (6.6)
+}
 
 export interface PageSummary {                   // SummaryAnswer joined, or with ADVICE_SENTENCE as the want
   text: string;
@@ -81,9 +99,13 @@ export interface GuidanceStep {
   instruction: string;
   fieldKind: FieldKind;
   safetyNote?: string;
+  hint?: string;                                 // the autofill hint for a name, address, phone, or email field (5.4, 6.6)
 }
 
 export type ModelLocation = 'on-device' | 'cloud';
+
+/** The provider that gave an answer, for the label under it (21.3). */
+export type HelperName = 'on-device' | 'cloud' | 'local-fallback';
 
 export type OnDeviceStatus = 'ready' | 'needs a download' | 'downloading' | 'cannot run';   // [session] `onDeviceStatus`
 
@@ -99,7 +121,7 @@ export type StretchWarningName =
   | 'email-link'
   | 'checkout-check';
 
-export type WarningType = 'lookalike-site' | 'tech-support' | StretchWarningName;
+export type WarningType = 'lookalike-site' | 'tech-support' | 'brand-login' | StretchWarningName;
 
 /** The two required Scam_Warnings, which every build has. */
 export type CoreWarningType = Exclude<WarningType, StretchWarningName>;
@@ -160,6 +182,8 @@ export interface Settings {                      // [local] every field, under t
   modelLocation: ModelLocation;
   cloudApiKey: string;
   caregiver: { name: string; email: string; phone: string };
+  trustedSites: string[];                        // website names, such as "mybank.com", with no lookalike or brand-name warning (17.4)
+  talkToMe: boolean;                             // "Talk to me": the microphone button, only while Gemini is chosen (task 23.2)
 }
 
 /** What `page-start` and `settings-changed` carry to tabs: no API key and no contacts (13.4). */
@@ -171,5 +195,6 @@ export interface TabRecord {                     // [session] per tab, in `tabs`
   bubbleShown: boolean;
   consentPageKey: string | null;                 // the Page_Key with Share_Consent in this tab
   guiding: boolean;                              // Show_Me_Mode or the 5.8 message is shown
-  errorPrints: string[];                         // hashed Form_Error fingerprints for Repeated_Error
+  errorPrints: string[];                         // Form_Error fingerprints for Repeated_Error, each hashed with its Page_Key; the newest ERROR_PRINTS_MAX
+  formSent: boolean;                             // the User sent a form from the tab's document, and no later document has taken the note
 }

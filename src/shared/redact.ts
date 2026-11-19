@@ -1,4 +1,4 @@
-import { CARD_NUMBER_PATTERN, ID_NUMBER_PATTERNS, REDACTED_TEXT } from './constants.ts';
+import { CARD_NUMBER_PATTERN, ID_NUMBER_PATTERNS, QUESTION_MAX_CHARS, REDACTED_TEXT } from './constants.ts';
 
 /** A part of the text to hide, from start up to but not including end. */
 type Range = [start: number, end: number];
@@ -70,4 +70,13 @@ export function redactNumbers(text: string): string {
     position = end;
   }
   return result + text.slice(position);
+}
+
+/**
+ * A typed question as it may leave the content script (task 23.1): trimmed, with card and ID
+ * numbers hidden by redactNumbers(), and cut to QUESTION_MAX_CHARS. Numbers are hidden before
+ * the cut, so the cut can never leave part of a number that the rules would no longer find.
+ */
+export function cleanQuestion(text: string): string {
+  return redactNumbers(text.trim()).slice(0, QUESTION_MAX_CHARS).trim();
 }

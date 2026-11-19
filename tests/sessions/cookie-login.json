@@ -1,0 +1,29 @@
+{
+  "title": "Cookie wall, then sign-in: the wall blocks the form, and the site turns the sign-in down",
+  "page": "cookie-login.html",
+  "steps": [
+    { "do": "pause", "ms": 18000, "note": "Reads the cookie wall and does not know which button is safe" },
+    {
+      "do": "click",
+      "target": "#email",
+      "times": 4,
+      "everyMs": 400,
+      "note": "Tries to click the email box behind the wall, and each press lands on the wall"
+    },
+    { "do": "pause", "ms": 3000 },
+    { "do": "click", "target": "#reject-all" },
+    { "do": "click", "target": "#email" },
+    { "do": "keys", "target": "#email", "count": 18 },
+    { "do": "click", "target": "#password" },
+    { "do": "keys", "target": "#password", "count": 9 },
+    { "do": "submit", "target": "#password", "note": "The page reloads and says that the email address or password is not right" },
+    { "do": "pause", "ms": 5000, "note": "Reads the error" },
+    { "do": "click", "target": "#email" },
+    { "do": "keys", "target": "#email", "count": 18 },
+    { "do": "click", "target": "#password" },
+    { "do": "keys", "target": "#password", "count": 9 },
+    { "do": "submit", "target": "#password", "note": "Types the same again, and the same error comes back after the reload" },
+    { "do": "pause", "ms": 5000 }
+  ],
+  "signals": { "hesitation": 1, "rage-click": 1, "repeated-error": 1, "abandoned-form": 0 }
+}

@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Governor properties",
+      "trigger": "PostFileSave",
+      "description": "Runs the Interruption_Governor property tests, properties 1 to 4 and 10 to 12, when a file under src/governor/ is saved (Requirement 16 criterion 5, design.md \"Kiro hooks\").",
+      "matcher": "(^|[\\\\/])src[\\\\/]governor[\\\\/]",
+      "action": {
+        "type": "command",
+        "command": "npm run test:governor"
+      }
+    }
+  ]
+}

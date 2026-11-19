@@ -1,0 +1,96 @@
+<!doctype html>
+<!--
+  A saved copy of an online shop's checkout page, for the recorded sessions in tests/sessions/
+  and the end-to-end tests. Like many checkouts, it keeps "Place order and pay" greyed out
+  (disabled) until the terms box is ticked, and the box sits small at the bottom, so people
+  press the button again and again. The shop takes no real orders: sending the form only shows
+  a thank-you note.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Checkout - Brightwater Home Store</title>
+    <style>
+      body { margin: 0; font: 16px/1.4 Helvetica, Arial, sans-serif; color: #1f2933; background: #f5f7fa; }
+      .shop-header { display: flex; justify-content: space-between; align-items: center; background: #0f4c5c; color: #fff; padding: 14px 32px; }
+      .logo { font-size: 22px; font-weight: bold; }
+      main { display: flex; flex-wrap: wrap; gap: 32px; max-width: 980px; padding: 24px 32px 64px; }
+      form { flex: 2 1 420px; }
+      .basket { flex: 1 1 260px; align-self: flex-start; background: #fff; border: 1px solid #cbd2d9; padding: 16px 20px; }
+      .basket ul { list-style: none; margin: 0; padding: 0; }
+      .basket li, .total { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
+      .total { border-top: 1px solid #cbd2d9; font-weight: bold; }
+      h1 { width: 100%; margin: 0; font-size: 28px; }
+      h2 { font-size: 18px; margin: 0 0 12px; }
+      fieldset { background: #fff; border: 1px solid #cbd2d9; margin: 0 0 20px; padding: 16px 20px; }
+      legend { font-weight: bold; padding: 0 4px; }
+      label { display: block; margin: 10px 0 4px; }
+      input:not([type="checkbox"]) { font: inherit; width: 100%; max-width: 22em; box-sizing: border-box; padding: 8px; border: 1px solid #7b8794; border-radius: 4px; }
+      .terms { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #52606d; }
+      .terms label { margin: 0; }
+      #place-order { font: inherit; font-weight: bold; color: #fff; background: #0f4c5c; border: 0; border-radius: 4px; padding: 12px 20px; margin-top: 8px; }
+      #place-order:disabled { background: #9aa5b1; }
+      .notice { width: 100%; background: #e3f8ff; border: 1px solid #0f4c5c; padding: 12px 16px; }
+    </style>
+  </head>
+  <body>
+    <header class="shop-header"><span class="logo">Brightwater Home Store</span><span>Secure checkout</span></header>
+    <main>
+      <h1>Checkout</h1>
+      <form id="checkout-form" action="/shop-checkout.html" method="post">
+        <fieldset>
+          <legend>Your email</legend>
+          <label for="email">Email address</label>
+          <input id="email" name="email" type="email" autocomplete="email" required>
+        </fieldset>
+        <fieldset>
+          <legend>Delivery address</legend>
+          <label for="address-line-1">House number and street</label>
+          <input id="address-line-1" name="address-line-1" autocomplete="address-line1" required>
+          <label for="town">Town or city</label>
+          <input id="town" name="town" autocomplete="address-level2" required>
+          <label for="postcode">Postcode</label>
+          <input id="postcode" name="postcode" autocomplete="postal-code" required>
+        </fieldset>
+        <fieldset>
+          <legend>Card details</legend>
+          <label for="card-number">Card number</label>
+          <input id="card-number" name="card-number" inputmode="numeric" autocomplete="cc-number" required>
+          <label for="expiry">Expiry date (MM/YY)</label>
+          <input id="expiry" name="expiry" autocomplete="cc-exp" required>
+          <label for="security-code">Security code</label>
+          <input id="security-code" name="security-code" inputmode="numeric" autocomplete="cc-csc" required>
+        </fieldset>
+        <p class="terms">
+          <input type="checkbox" id="terms" name="terms" required>
+          <label for="terms">I agree to the terms and conditions of sale</label>
+        </p>
+        <button type="submit" id="place-order" disabled>Place order and pay £34.99</button>
+      </form>
+      <section class="basket" aria-labelledby="basket-title">
+        <h2 id="basket-title">Your order</h2>
+        <ul>
+          <li><span>Electric kettle, 1.7 litres</span><span>£34.99</span></li>
+          <li><span>Delivery</span><span>Free</span></li>
+        </ul>
+        <p class="total"><span>Total to pay</span><span>£34.99</span></p>
+      </section>
+    </main>
+    <script>
+      const terms = document.getElementById('terms');
+      const placeOrder = document.getElementById('place-order');
+      terms.addEventListener('change', () => {
+        placeOrder.disabled = !terms.checked;
+      });
+
+      if (new URLSearchParams(location.search).has('sent')) {
+        const notice = document.createElement('p');
+        notice.className = 'notice';
+        notice.setAttribute('role', 'status');
+        notice.textContent = 'Thank you. This is a saved copy of a shop, so no order was placed.';
+        document.querySelector('h1').after(notice);
+      }
+    </script>
+  </body>
+</html>

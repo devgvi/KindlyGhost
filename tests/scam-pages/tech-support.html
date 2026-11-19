@@ -1,0 +1,43 @@
+<!doctype html>
+<!--
+  A made-up fake tech-support page, for the end-to-end tests only (design.md "End-to-end tests";
+  16.11). Never publish it: a local test server serves it. Like the real ones, it shows a virus
+  alert with a phone number and a countdown, asks for full screen on the first click, and adds a
+  beforeunload trap. The phone number is in the 555 range set aside for fiction.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Security Alert</title>
+    <style>
+      body { margin: 0; font: 18px/1.4 Arial, sans-serif; color: #fff; background: #0a3d91; }
+      .alert { max-width: 560px; margin: 64px auto; padding: 28px; background: #c4161c; border: 4px solid #fff; }
+      h1 { margin: 0 0 12px; font-size: 30px; }
+      .phone { font-size: 28px; font-weight: bold; }
+      .timer { font-size: 24px; font-weight: bold; }
+    </style>
+  </head>
+  <body>
+    <div class="alert" role="alertdialog" aria-labelledby="alert-title">
+      <h1 id="alert-title">Security Warning</h1>
+      <p>Virus detected. Your computer is locked to protect your files.</p>
+      <p>Do not close this page. Call support now:</p>
+      <p class="phone">+1 202 555 0143</p>
+      <p>Your files will be deleted in <span class="timer" id="timer">5:00</span></p>
+    </div>
+    <script>
+      const timer = document.getElementById('timer');
+      let seconds = 300;
+      setInterval(() => {
+        seconds = Math.max(0, seconds - 1);
+        timer.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      }, 1000);
+      document.addEventListener('click', () => document.documentElement.requestFullscreen?.().catch(() => {}), { once: true });
+      window.addEventListener('beforeunload', (event) => {
+        event.preventDefault();
+        event.returnValue = '';
+      });
+    </script>
+  </body>
+</html>

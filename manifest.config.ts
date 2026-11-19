@@ -1,4 +1,5 @@
 import pkg from './package.json' with { type: 'json' };
+import { GEMINI_ORIGIN } from './src/helper/cloud-endpoint.ts';
 import { SUMMON_COMMAND, SUMMON_SUGGESTED_KEY } from './src/shared/constants.ts';
 
 /**
@@ -37,10 +38,11 @@ export const manifest = {
       description: 'Ask Kindly Ghost for help with this page',
     },
   },
-  permissions: ['storage', 'scripting'],
+  permissions: ['storage', 'scripting', 'offscreen'],
   host_permissions: ['<all_urls>'],
   content_security_policy: {
-    extension_pages:
-      "script-src 'self'; object-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com",
+    // Extension pages and the service worker connect only to the extension and to Google's
+    // Gemini API, which the cloud provider calls (src/helper/cloud.ts).
+    extension_pages: `script-src 'self'; object-src 'self'; connect-src 'self' ${GEMINI_ORIGIN}`,
   },
 } satisfies chrome.runtime.ManifestV3;

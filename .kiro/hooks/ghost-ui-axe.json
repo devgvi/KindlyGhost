@@ -1,0 +1,35 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Ghost_UI axe scan (saved)",
+      "trigger": "PostFileSave",
+      "description": "Runs npm run test:axe, which makes the axe test build and scans the Ghost_UI and the Caregiver_Panel, when a file under src/ui/ is saved (Requirement 16 criterion 6, design.md \"Kiro hooks\").",
+      "matcher": "(^|[\\\\/])src[\\\\/]ui[\\\\/]",
+      "action": {
+        "type": "command",
+        "command": "npm run test:axe"
+      }
+    },
+    {
+      "name": "Ghost_UI axe scan (created)",
+      "trigger": "PostFileCreate",
+      "description": "Runs npm run test:axe when a file under src/ui/ is created (Requirement 16 criterion 6).",
+      "matcher": "(^|[\\\\/])src[\\\\/]ui[\\\\/]",
+      "action": {
+        "type": "command",
+        "command": "npm run test:axe"
+      }
+    },
+    {
+      "name": "Ghost_UI axe scan (deleted)",
+      "trigger": "PostFileDelete",
+      "description": "Runs npm run test:axe when a file under src/ui/ is deleted (Requirement 16 criterion 6).",
+      "matcher": "(^|[\\\\/])src[\\\\/]ui[\\\\/]",
+      "action": {
+        "type": "command",
+        "command": "npm run test:axe"
+      }
+    }
+  ]
+}

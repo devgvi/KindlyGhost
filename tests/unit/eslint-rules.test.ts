@@ -80,6 +80,14 @@ describe('the Watcher reads no keys or field values outside isFilled() (1.6, 6.1
     expect(await reports('src/watcher/fields.ts', code)).not.toContain(rule);
   });
 
+  it.each(['src/watcher/repeated-error.ts', 'src/watcher/forms/fields.ts', 'src/watcher/fields-old.ts'])(
+    'exempts src/watcher/fields.ts alone, so %s may not read field state',
+    async (file) => {
+      const code = "export const isFilled = (field: HTMLInputElement) => field.value !== '';";
+      expect(await reports(file, code)).toContain(rule);
+    },
+  );
+
   it('allows code outside the Watcher to read keys, such as the Ghost_UI checking for Esc', async () => {
     const code = "export const isEsc = (event: KeyboardEvent) => event.key === 'Escape';";
     expect(await reports('src/ui/keys.ts', code)).not.toContain(rule);

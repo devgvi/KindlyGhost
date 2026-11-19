@@ -1,0 +1,17 @@
+# Websites for npm run check:real-sites (tasks 23.4 and 23.5).
+# Only ordinary, safe public sites. Never add phishing or scam pages.
+#
+# A line with only a web address adds the site. A line of the form
+#   <address> | <question> | <expectation> | <expectation>
+# adds what one answer must do there. Expectations:
+#   target~/regex/flags   the target's label matches the regex
+#   answers-question      the answer answers the question asked, not "This website is for …"
+#   no-text~/regex/flags  the answer's text does not match the regex
+https://www.zonebourse.com/
+https://www.gov.uk/apply-renew-passport | What is this page for? | target~/start now/i
+https://www.gov.uk/apply-renew-passport | Where do I sign in? | no-text~/top right/i
+https://www.bbc.co.uk/news | How do I search? | target~/search/i | answers-question
+https://www.amazon.co.uk/ | Where do I sign in? | target~/sign in/i | answers-question
+https://www.booking.com/ | Where do I sign in? | target~/sign in/i | answers-question
+https://www.booking.com/ | How do I search? | target~/search/i | answers-question
+https://www.wikipedia.org/ | How do I search? | target~/search/i | answers-question

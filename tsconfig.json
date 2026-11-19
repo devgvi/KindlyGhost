@@ -18,5 +18,5 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "*.config.ts"]
+  "include": ["src", "tests", "tools", "*.config.ts"]
 }

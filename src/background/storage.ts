@@ -21,9 +21,10 @@ export interface LocalItems {
 
 /** chrome.storage.session, which Chrome clears when it closes, holds these keys. */
 export interface SessionItems {
-  signals: Record<string, StruggleSignal[]>;     // by Page_Key, pruned at SIGNAL_LIFETIME_MS
+  signals: Record<string, StruggleSignal[]>;     // by Page_Key, pruned at SIGNAL_LIFETIME_MS, at most PAGE_SIGNALS_MAX each
   tabs: Record<number, TabRecord>;               // by tab id
   onDeviceStatus: OnDeviceStatus;
+  lookalikeWarned: Record<number, string[]>;     // by tab id: hosts whose lookalike-address popup was shown (lookalike-tab.ts)
 }
 
 /**

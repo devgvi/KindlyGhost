@@ -1,0 +1,30 @@
+{
+  "title": "Shop checkout: the pay button stays greyed out until the terms box is ticked",
+  "page": "shop-checkout.html",
+  "steps": [
+    { "do": "pause", "ms": 3000, "note": "Checks the order" },
+    { "do": "click", "target": "#email" },
+    { "do": "keys", "target": "#email", "count": 16 },
+    { "do": "click", "target": "#address-line-1" },
+    { "do": "keys", "target": "#address-line-1", "count": 14 },
+    { "do": "click", "target": "#town" },
+    { "do": "keys", "target": "#town", "count": 8 },
+    { "do": "click", "target": "#postcode" },
+    { "do": "keys", "target": "#postcode", "count": 7 },
+    { "do": "click", "target": "#card-number" },
+    { "do": "keys", "target": "#card-number", "count": 16 },
+    { "do": "click", "target": "#expiry" },
+    { "do": "keys", "target": "#expiry", "count": 4 },
+    { "do": "click", "target": "#security-code" },
+    { "do": "keys", "target": "#security-code", "count": 3 },
+    {
+      "do": "click",
+      "target": "#place-order",
+      "times": 5,
+      "everyMs": 300,
+      "note": "Presses the greyed-out button again and again, without seeing the terms box above it"
+    },
+    { "do": "pause", "ms": 33000, "note": "Gives up and leaves the checkout without paying" }
+  ],
+  "signals": { "hesitation": 1, "rage-click": 1, "repeated-error": 0, "abandoned-form": 1 }
+}

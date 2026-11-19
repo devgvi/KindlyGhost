@@ -1,6 +1,19 @@
 // Checks the settings schema (design.md "Caregiver_Panel"). Criteria: 3.2, 7.2, 13.2, 13.4, 13.6, 13.7.
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, readSettings, toTabSettings } from '../../src/shared/settings.ts';
+import { FIELD_MESSAGES, TRUSTED_SITE_MESSAGES } from '../../src/panel/text.ts';
+import { ABANDON_RANGE_MS, HESITATION_RANGE_MS } from '../../src/shared/constants.ts';
+import {
+  CAREGIVER_NAME_MAX,
+  DEFAULT_SETTINGS,
+  isTrustedHost,
+  OFFER_BUDGET_RANGE,
+  PHONE_DIGITS,
+  readSettings,
+  TEXT_SIZE_RANGE,
+  TRUSTED_SITES_MAX,
+  toTabSettings,
+  validateSetting,
+} from '../../src/shared/settings.ts';
 import type { Settings } from '../../src/shared/types.ts';
 
 const VALID: Settings = {
@@ -13,6 +26,8 @@ const VALID: Settings = {
   modelLocation: 'cloud',
   cloudApiKey: `AIza${'a'.repeat(35)}`,
   caregiver: { name: 'Sam', email: 'sam@example.com', phone: '+44 (20) 7946-0958' },
+  trustedSites: ['mybank.com'],
+  talkToMe: true,
 };
 
 it('starts with the install defaults (3.2, 7.2, 13.2)', () => {
@@ -26,6 +41,8 @@ it('starts with the install defaults (3.2, 7.2, 13.2)', () => {
     modelLocation: 'on-device',
     cloudApiKey: '',
     caregiver: { name: '', email: '', phone: '' },
+    trustedSites: [],
+    talkToMe: false,
   });
 });
 
@@ -71,7 +88,8 @@ describe('readSettings', () => {
     ['modelLocation', 'online'],
     ['modelLocation', null],
     ['cloudApiKey', 'not-a-key'],
-    ['cloudApiKey', `AIza${'a'.repeat(34)}`],
+    ['cloudApiKey', 'a'.repeat(29)],
+    ['cloudApiKey', `AIza ${'a'.repeat(34)}`],
   ])('replaces the invalid value %s = %j with its default and keeps the rest (13.6)', (key, value) => {
     const expected = { ...VALID, [key]: DEFAULT_SETTINGS[key as keyof Settings] };
     expect(readSettings({ ...VALID, [key]: value })).toEqual(expected);
@@ -140,7 +158,108 @@ describe('toTabSettings', () => {
       textSize: 150,
       quietMode: true,
       modelLocation: 'cloud',
+      trustedSites: ['mybank.com'],
+      talkToMe: true,
       summonShortcut: 'Alt+Shift+H',
     });
+  });
+});
+
+describe('validateSetting', () => {
+  it.each([
+    ['offerBudget', ' 0 ', 0],
+    ['offerBudget', '10', 10],
+    ['textSize', '200', 200],
+    ['hesitationMs', '15', 15_000],
+    ['abandonMs', ' 900', 900_000],
+    ['quietMode', true, true],
+    ['name', '  Sam  ', 'Sam'],
+    ['email', ' sam@example.com ', 'sam@example.com'],
+    ['phone', ' +44 (20) 7946-0958 ', '+44 (20) 7946-0958'],
+    ['phone', '   ', ''],
+  ] as const)('accepts %s = %j as %j, after trimming (13.6)', (key, input, value) => {
+    expect(validateSetting(key, input)).toEqual({ ok: true, value });
+  });
+
+  it.each([
+    ['offerBudget', '11'],
+    ['offerBudget', '2.5'],
+    ['offerBudget', ''],
+    ['textSize', '99'],
+    ['hesitationMs', '14'],
+    ['hesitationMs', '301'],
+    ['abandonMs', '1e3'],
+    ['voiceOutput', 'on'],
+    ['name', 'x'.repeat(51)],
+    ['email', 'sam@example'],
+    ['phone', '123456'],
+    ['cloudApiKey', 'short-key'],
+    ['cloudApiKey', ''],
+  ] as const)('rejects %s = %j with its message (13.5)', (key, input) => {
+    expect(validateSetting(key, input)).toEqual({ ok: false, message: FIELD_MESSAGES[key] });
+  });
+
+  it('gives messages that state the allowed ranges', () => {
+    expect(FIELD_MESSAGES.offerBudget).toContain(`${OFFER_BUDGET_RANGE.min} to ${OFFER_BUDGET_RANGE.max}`);
+    expect(FIELD_MESSAGES.textSize).toContain(`${TEXT_SIZE_RANGE.min} to ${TEXT_SIZE_RANGE.max}`);
+    expect(FIELD_MESSAGES.hesitationMs).toContain(`${HESITATION_RANGE_MS.min / 1_000} to ${HESITATION_RANGE_MS.max / 1_000}`);
+    expect(FIELD_MESSAGES.abandonMs).toContain(`${ABANDON_RANGE_MS.min / 1_000} to ${ABANDON_RANGE_MS.max / 1_000}`);
+    expect(FIELD_MESSAGES.name).toContain(String(CAREGIVER_NAME_MAX));
+    expect(FIELD_MESSAGES.phone).toContain(`${PHONE_DIGITS.min} to ${PHONE_DIGITS.max}`);
+  });
+});
+
+// Gemini keys come in more than one format (tasks.md 22.2). The panel check and the stored-settings rule must agree.
+describe('Gemini key formats', () => {
+  const NEW_KEY = `AQ.${'Ab-_9.'.repeat(8)}xyz`;   // 54 characters with ".", "-", and "_"
+  const OLD_KEY = `AIza${'Sy-_B'.repeat(7)}`;      // 39 characters
+  const stored = (key: string): string => readSettings({ ...VALID, cloudApiKey: key }).cloudApiKey;
+
+  it.each([
+    [NEW_KEY, NEW_KEY],
+    [OLD_KEY, OLD_KEY],
+    [`  ${OLD_KEY}  `, OLD_KEY],
+    [`${NEW_KEY}\n`, NEW_KEY],
+  ])('accepts %j as %j, and the saved key reads back', (input, value) => {
+    expect(NEW_KEY).toHaveLength(54);
+    expect(OLD_KEY).toHaveLength(39);
+    expect(validateSetting('cloudApiKey', input)).toEqual({ ok: true, value });
+    expect(stored(value)).toBe(value);
+  });
+
+  it.each([
+    [`AQ.${'a'.repeat(20)} ${'a'.repeat(20)}`],
+    [`AIza${'a'.repeat(25)}`],                           // 29 characters
+  ])('rejects %j, and the stored rule drops it', (input) => {
+    expect(validateSetting('cloudApiKey', input)).toEqual({ ok: false, message: FIELD_MESSAGES.cloudApiKey });
+    expect(stored(input)).toBe('');
+  });
+});
+
+// Criteria: 8.2, 13.1, 13.5, 13.6 (tasks.md 17.4).
+describe('trusted websites', () => {
+  it('accepts a website name, after trimming, lowercasing, and removing a scheme and a trailing slash', () => {
+    expect(validateSetting('trustedSite', '  https://MyBank.com/  ')).toEqual({ ok: true, value: 'mybank.com' });
+    expect(validateSetting('trustedSite', 'http://shop.example.co.uk')).toEqual({ ok: true, value: 'shop.example.co.uk' });
+  });
+
+  it('rejects paths, spaces, IP addresses, single words, and empty text with the example message', () => {
+    for (const input of ['mybank.com/login', 'my bank.com', '192.168.1.1', 'localhost', '', 'https://']) {
+      expect(validateSetting('trustedSite', input)).toEqual({ ok: false, message: FIELD_MESSAGES.trustedSite });
+    }
+    expect(FIELD_MESSAGES.trustedSite).toContain('mybank.com');
+  });
+
+  it('rejects a duplicate and a list that is full', () => {
+    expect(validateSetting('trustedSite', 'MyBank.com', ['mybank.com'])).toEqual({ ok: false, message: TRUSTED_SITE_MESSAGES.duplicate });
+    const full = Array.from({ length: TRUSTED_SITES_MAX }, (_, i) => `site${i}.com`);
+    expect(validateSetting('trustedSite', 'new.com', full)).toEqual({ ok: false, message: TRUSTED_SITE_MESSAGES.full });
+  });
+
+  it('defaults to no websites, and matches a host with its subdomains but not a longer name', () => {
+    expect(readSettings({}).trustedSites).toEqual([]);
+    expect(readSettings({ trustedSites: ['mybank.com'] }).trustedSites).toEqual(['mybank.com']);
+    expect(isTrustedHost('login.mybank.com', ['mybank.com'])).toBe(true);
+    expect(isTrustedHost('evilmybank.com', ['mybank.com'])).toBe(false);
   });
 });

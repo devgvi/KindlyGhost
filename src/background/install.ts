@@ -48,7 +48,7 @@ export function fillMissingSettings(stored: unknown): Record<string, unknown> | 
   let changed = false;
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
     if (!Object.hasOwn(settings, key)) {
-      settings[key] = key === 'caregiver' ? { ...DEFAULT_SETTINGS.caregiver } : value;
+      settings[key] = key === 'caregiver' ? { ...DEFAULT_SETTINGS.caregiver } : Array.isArray(value) ? [...value] : value;
       changed = true;
     }
   }

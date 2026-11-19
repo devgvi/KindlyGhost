@@ -1,19 +1,54 @@
 // Service worker entry point (manifest `background.service_worker`), loaded as an ES module.
 // It only connects modules to Chrome events. Every listener is added here at the top level,
 // because Chrome delivers the event that wakes a stopped worker only to those listeners.
-import type { ContentToWorkerMessage } from '../shared/messages.ts';
+import { SUMMON_COMMAND } from '../shared/constants.ts';
+import type { ContentToWorkerMessage, PanelToWorkerMessage } from '../shared/messages.ts';
+import { answerContacts } from './contacts.ts';
+import { answerNoteSubmit, answerRememberErrors, answerTakeSubmit } from './error-prints.ts';
+import { replaceDamagedRecord } from './governor-host.ts';
+import { answerHelpRequest, answerTestHelper } from './help.ts';
 import { handleInstalled } from './install.ts';
+import { logError } from './log.ts';
+import { checkLoadedTab, forgetLookalikeTab } from './lookalike-tab.ts';
 import { answerPageStart } from './page-start.ts';
+import { pushSettings } from './settings-push.ts';
+import { injectOpenTabs, summonTab } from './summon.ts';
+import { answerWatchEvent, checkLoadingTab, forgetTab, startDocument } from './tabs.ts';
+import { answerSpeak, answerVoiceStart, stopVoiceForTab } from './voice.ts';
 
-/** Logs only the module and the error's name, never page text or settings (design.md "Error Handling"). */
-function logError(error: unknown): void {
-  console.error('background:', error instanceof Error ? error.name : 'Error');
-}
+/** Whether a message comes from one of this extension's own pages, such as the Caregiver_Panel, and not from a tab. */
+const fromExtensionPage = (sender: chrome.runtime.MessageSender): boolean =>
+  sender.id === chrome.runtime.id && sender.url?.startsWith(chrome.runtime.getURL('')) === true;
 
-function route(message: ContentToWorkerMessage): Promise<unknown> | undefined {
+function route(message: ContentToWorkerMessage | PanelToWorkerMessage, sender: chrome.runtime.MessageSender): Promise<unknown> | undefined {
   switch (message.type) {
+    case 'test-helper':
+      // Only the Caregiver_Panel may spend a Gemini request on the sample (21.4).
+      return fromExtensionPage(sender) ? answerTestHelper(message) : undefined;
     case 'page-start':
+      // A new document: the tab's typing and Speech_Bubble flags ended with the old one.
+      startDocument(sender, message.pageKey).catch(logError);
       return answerPageStart();
+    case 'watch-event':
+      return answerWatchEvent(message, sender);
+    case 'remember-errors':
+      return answerRememberErrors(message, sender);
+    case 'note-submit':
+      return answerNoteSubmit(message, sender);
+    case 'take-submit':
+      return answerTakeSubmit(sender);
+    case 'help-request':
+      return answerHelpRequest(message);
+    case 'contacts':
+      return answerContacts();
+    // Voice questions come only from a tab, after the User's press (task 23.2).
+    case 'voice-start':
+      return sender.tab === undefined ? undefined : answerVoiceStart(sender);
+    case 'voice-stop':
+      return stopVoiceForTab(sender.tab?.id, message.cancel === true);
+    // The natural voice reads a tab's shown answer only (task 23.3).
+    case 'speak':
+      return sender.tab === undefined ? undefined : answerSpeak(message, sender);
     default:
       return undefined;
   }
@@ -21,14 +56,61 @@ function route(message: ContentToWorkerMessage): Promise<unknown> | undefined {
 
 chrome.runtime.onInstalled.addListener((details) => {
   handleInstalled(details).catch(logError);
+  // Chrome puts the content script only into Pages that load after an install or an update, so
+  // the tabs already open get it now.
+  if (details.reason === 'install' || details.reason === 'update') injectOpenTabs().catch(logError);
 });
 
-chrome.runtime.onMessage.addListener((message: ContentToWorkerMessage, _sender, sendResponse) => {
-  const reply = route(message);
+// A browser start: a governor record that cannot be read has held back every offer, so it is
+// replaced with an empty one now (3.13).
+chrome.runtime.onStartup.addListener(() => {
+  replaceDamagedRecord().catch(logError);
+});
+
+chrome.runtime.onMessage.addListener((message: ContentToWorkerMessage | PanelToWorkerMessage, sender, sendResponse) => {
+  const reply = route(message, sender);
   if (!reply) return false;
   reply.then(sendResponse, (error: unknown) => {
     logError(error);
     sendResponse(undefined);
   });
   return true;                                   // keeps the channel open for the reply
+});
+
+// Chrome reports the loading status when a tab starts a new document, also one with no content
+// script, such as a chrome:// page or an error page, which sends no page-start.
+// The complete status lets a Page that did not load, such as one at a lookalike address, get the
+// Scam_Warning in a popup (lookalike-tab.ts).
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === 'loading') checkLoadingTab(tabId).catch(logError);
+  checkLoadedTab(tabId, changeInfo, tab).catch(logError);
+});
+
+// The toolbar button has no popup, so a click Summons the Ghost (4.2).
+chrome.action.onClicked.addListener((tab) => {
+  summonTab(tab, 'toolbar').catch(logError);
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== SUMMON_COMMAND) return;
+  const target = tab
+    ? Promise.resolve(tab)
+    : chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([active]) => active);
+  target.then((found) => summonTab(found, 'shortcut')).catch(logError);
+});
+
+// A saved settings change, such as one from the Caregiver_Panel, reaches every tab (13.4).
+chrome.storage.onChanged.addListener((changes, area) => {
+  pushSettings(changes, area).catch(logError);
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  forgetTab(tabId).catch(logError);
+  forgetLookalikeTab(tabId).catch(logError);
+  stopVoiceForTab(tabId, true).catch(logError);
+});
+
+// Chrome replaces a tab with another one when it swaps in a Page that it loaded out of sight.
+chrome.tabs.onReplaced.addListener((_addedTabId, removedTabId) => {
+  forgetTab(removedTabId).catch(logError);
 });

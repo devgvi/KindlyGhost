@@ -1,6 +1,6 @@
 // Checks the built manifest against design.md "Manifest permissions".
 // Criteria: 4.2, 12.8, 13.8, 15.3.
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,14 +63,25 @@ describe('built manifest', () => {
     expect(manifest.options_ui).toEqual({ page: 'panel/index.html', open_in_tab: true });
   });
 
-  it('requests only storage and scripting, with host access to every URL', () => {
-    expect([...(manifest.permissions ?? [])].sort()).toEqual(['scripting', 'storage']);
+  it('requests only storage, scripting, and offscreen, with host access to every URL', () => {
+    expect([...(manifest.permissions ?? [])].sort()).toEqual(['offscreen', 'scripting', 'storage']);
     expect(manifest.host_permissions).toEqual(['<all_urls>']);
     expect(manifest).not.toHaveProperty('optional_permissions');
   });
 
   it('asks for no microphone access (12.8)', () => {
     expect(JSON.stringify(manifest)).not.toMatch(/microphone|audioCapture/i);
+  });
+  it('calls getUserMedia only in the settings page and the offscreen recorder (12.8, task 23.2)', async () => {
+    const files = await readdir(outDir, { recursive: true, withFileTypes: true });
+    const users: string[] = [];
+    for (const file of files.filter((entry) => entry.isFile() && entry.name.endsWith('.js'))) {
+      const code = await readFile(join(file.parentPath, file.name), 'utf8');
+      if (code.includes('getUserMedia')) users.push(file.name);
+    }
+    expect(users.sort()).toEqual(['offscreen.js', 'panel.js']);
+    const content = await readFile(join(outDir, 'content.js'), 'utf8');
+    expect(content).not.toMatch(/getUserMedia|MediaRecorder/);
   });
 
   it('injects one content script at document_start in the top frame of every Page', () => {
@@ -83,12 +94,19 @@ describe('built manifest', () => {
     expect(manifest.background).toEqual({ service_worker: 'background.js', type: 'module' });
   });
 
-  it('lets extension pages connect only to the extension and the Gemini API', () => {
+  it('lets extension pages connect only to the extension and to the Gemini API (7.7)', () => {
     const directives = cspDirectives(manifest.content_security_policy?.extension_pages ?? '');
-    expect(directives.get('connect-src')).toEqual([
-      "'self'",
-      'https://generativelanguage.googleapis.com',
-    ]);
+    expect(directives.get('connect-src')).toEqual(["'self'", 'https://generativelanguage.googleapis.com']);
+  });
+
+  it('holds no local stub address in any file of the release build', async () => {
+    const files = await readdir(outDir, { recursive: true, withFileTypes: true });
+    const texts = files.filter((file) => file.isFile() && /\.(js|json|html)$/.test(file.name));
+    expect(texts.length).toBeGreaterThan(0);
+    for (const file of texts) {
+      const code = await readFile(join(file.parentPath, file.name), 'utf8');
+      expect(code, file.name).not.toMatch(/localhost|127\.0\.0\.1/);
+    }
   });
 
   it('lists no web_accessible_resources', () => {

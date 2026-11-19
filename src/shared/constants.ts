@@ -5,18 +5,21 @@
 // Word lists match whole words in any letter case, through matchesWordList() in words.ts.
 // Patterns have no "g" flag; code that needs one makes its own copy.
 import type { CoreWarningType, FieldKind, SignalType } from './types.ts';
+import { BRAND_LOGIN_WARNING } from '../ui/text.ts';
 
 // Struggle detection
 
 export const SIGNAL_WEIGHTS: Readonly<Record<SignalType, number>> = {
   'rage-click': 2,
   'repeated-error': 2,
-  hesitation: 1,
+  hesitation: 2,
   'abandoned-form': 1,
 };
 /** An Unsolicited_Offer needs a Struggle_Confidence above this. */
 export const CONFIDENCE_THRESHOLD = 1;
 export const SIGNAL_LIFETIME_MS = 600_000;
+/** The service worker keeps at most this many Struggle_Signals per Page_Key, and drops the oldest first. */
+export const PAGE_SIGNALS_MAX = 50;
 /** The Hesitation_Time default. */
 export const HESITATION_MS = 45_000;
 /** The Caregiver_Panel takes Hesitation_Time in whole seconds inside this range. */
@@ -30,6 +33,8 @@ export const TYPING_WINDOW_MS = 5_000;
 export const RAGE_CLICKS = 3;
 export const RAGE_WINDOW_MS = 2_000;
 export const ERROR_SETTLE_MS = 2_000;
+/** Each tab's TabRecord keeps at most this many Form_Error fingerprints, and drops the oldest first. */
+export const ERROR_PRINTS_MAX = 200;
 /** "error" or "invalid" anywhere in an element's class or id. */
 export const ERROR_CLASS_PATTERN = /error|invalid/i;
 export const COOKIE_WORDS: readonly string[] = [
@@ -39,6 +44,25 @@ export const COOKIE_WORDS: readonly string[] = [
   'tracking',
   'privacy choices',
   'privacy settings',
+];
+/** A dialog is a cookie banner only when it has a button with one of these words (task 21.5). */
+export const CONSENT_BUTTON_WORDS: readonly string[] = [
+  'accept',
+  'reject',
+  'allow',
+  'settings',
+  'agree',
+  'decline',
+  'preferences',
+];
+/** The words, matched as whole words, on the buttons or label of a fixed chat or help box (task 21.5). */
+export const WIDGET_WORDS: readonly string[] = [
+  'chat',
+  'ask',
+  'help',
+  'assistant',
+  'support',
+  'message us',
 ];
 
 // Interruption_Governor
@@ -50,6 +74,12 @@ export const DISMISS_COOLDOWN_MS = 600_000;
 
 /** Leaves room for the instructions in the On_Device_Model's input limit. */
 export const OUTLINE_MAX_CHARS = 8_000;
+/**
+ * The outline cap when Gemini is chosen (task 23.5). Real pages such as gov.uk, BBC News, Amazon,
+ * and Booking.com filled all of OUTLINE_MAX_CHARS and lost their header controls, and Gemini takes
+ * far more input. The service worker trims to OUTLINE_MAX_CHARS before the on-device AI.
+ */
+export const OUTLINE_MAX_CHARS_CLOUD = 24_000;
 export const SENSITIVE_AUTOCOMPLETE: readonly string[] = [
   'current-password',
   'new-password',
@@ -105,21 +135,111 @@ export const ID_NUMBER_PATTERNS: readonly RegExp[] = [
   /\b[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D]\b/i,
   /\b[A-Z]\d{8}\b/i,
 ];
-export const REDACTED_TEXT = '[number hidden]';
+export const REDACTED_TEXT = '[number not shown]';
 
 // Helper
 
-export const HELP_TIMEOUT_MS = 20_000;
+/**
+ * The User's whole wait for an answer (4.6, 4.8). Task 22.7 raised it from 20 s, because a real
+ * Gemini call ran out of time: the 1 to 4 seconds once assumed for a Flash call was never measured.
+ * tools/check-gemini.ts (npm run check:gemini) prints the real times.
+ */
+export const HELP_TIMEOUT_MS = 35_000;
 export const FALLBACK_RESERVE_MS = 2_000;
-export const CLOUD_TIMEOUT_MS = 10_000;
-/** Check before release that Google still offers this model (task 20.3). */
-export const CLOUD_MODEL_ID = 'gemini-2.5-flash';
+/** All the cloud provider's tries together, from its start (7.14). Raised from 10 s in task 22.7. */
+export const CLOUD_TIMEOUT_MS = 20_000;
+/**
+ * The time kept for the on-device AI when the cloud provider runs before it, so the cloud stops
+ * early enough (21.3). With the numbers above the cloud keeps all of CLOUD_TIMEOUT_MS, and the
+ * on-device AI still gets at least 13 s before the Local_Fallback's reserve.
+ */
+export const ON_DEVICE_RESERVE_MS = 10_000;
+/**
+ * The Gemini model tried first: the fastest stable one in a real `npm run check:gemini` run on
+ * 2026-11-18 (task 22.8), with a 3,905-byte and a 10,916-byte request:
+ * - gemini-3.5-flash-lite: HTTP 200 in 855 ms and 1,147 ms, with correct, plain answers.
+ * - gemini-3.6-flash: HTTP 503 "high demand" in 5.3 s and 3.8 s.
+ * - gemini-3.8-flash: no answer in 60 s, and HTTP 503 after 17 s.
+ * All three are marked "Stable" on Google's model list
+ * (https://ai.google.dev/gemini-api/docs/models, now served from aistudio.google.com/docs/models),
+ * checked on 2026-11-18. Check before release that Google still offers them (task 20.3).
+ */
+export const CLOUD_MODEL_ID = 'gemini-3.5-flash-lite';
+/**
+ * The models to try, in order, when CLOUD_MODEL_ID is busy (22.5, 22.8): the larger Flash models,
+ * which were busy or slow in the run above, so they come after Flash-Lite.
+ */
+export const CLOUD_BACKUP_MODEL_IDS: readonly string[] = ['gemini-3.6-flash', 'gemini-3.8-flash'];
+/** HTTP statuses that mean Gemini is busy or briefly down, so trying again may work (22.5). */
+export const CLOUD_RETRY_CODES: readonly number[] = [429, 500, 502, 503, 504];
+/** HTTP statuses that may mean a wrong or blocked key, the only ones whose reason says to check the key (22.7). */
+export const CLOUD_KEY_CODES: readonly number[] = [400, 401, 403];
+/** The wait before the one retry of CLOUD_MODEL_ID. */
+export const CLOUD_RETRY_WAIT_MS = 700;
+/**
+ * The time to spare after Google's 429 delay and one more try of CLOUD_MIN_ATTEMPT_MS, or the
+ * provider skips the wait and tries the next model (task 23.5).
+ */
+export const CLOUD_RATE_LIMIT_MARGIN_MS = 500;
+/**
+ * The share of the time left in CLOUD_TIMEOUT_MS that one try may use, when another try could
+ * follow (22.7). A try of CLOUD_MODEL_ID also stops at CLOUD_FIRST_ATTEMPT_MS.
+ */
+export const CLOUD_ATTEMPT_SHARE = 0.7;
+/**
+ * The most time a try of CLOUD_MODEL_ID may use while another try could follow (22.8).
+ * Flash-Lite answered in about 1 s, so 8 of the 20 seconds is plenty, and when it is busy the
+ * backups share the other 12 seconds: about 8.4 s for the first and 3.6 s for the second.
+ */
+export const CLOUD_FIRST_ATTEMPT_MS = 8_000;
+/** No try starts with less time than this left, since it could not finish. */
+export const CLOUD_MIN_ATTEMPT_MS = 1_500;
+/** How long the waiting message shows alone before SLOW_WAIT_MESSAGE joins it (22.7). */
+export const SLOW_WAIT_MS = 8_000;
 /** Keeps an on-device answer short enough for HELP_TIMEOUT_MS. */
 export const MAX_STEPS = 8;
+/** The longest question the User can send, in characters, after trimming and redaction (task 23.1). */
+export const QUESTION_MAX_CHARS = 300;
+/** How many earlier questions and answers from the same Speech_Bubble go with a question (task 23.1). */
+export const QUESTION_HISTORY_MAX = 3;
+/** The longest voice question, from the press of the microphone button (task 23.2). */
+export const VOICE_MAX_MS = 15_000;
+/** Recording stops after this long with no sound above VOICE_SILENCE_LEVEL (task 23.2). */
+export const VOICE_SILENCE_MS = 2_000;
+/** The loudness, as the root mean square of the samples from 0 to 1, below which a moment counts as silence. */
+export const VOICE_SILENCE_LEVEL = 0.01;
+/** How often the recorder checks the loudness, in ms. */
+export const VOICE_LEVEL_EVERY_MS = 100;
+/**
+ * Gemini's fast text-to-speech model for the natural voice (task 23.3). From Google's TTS guide,
+ * https://aistudio.google.com/docs/speech-generation ("Supported models", "When to use which
+ * model"), and https://aistudio.google.com/docs/models/gemini-3.8-flash-lite-tts, checked on
+ * 2026-11-19: Flash-Lite TTS is the fast model for read-aloud features, text in, audio out.
+ */
+export const SPEECH_MODEL_ID = 'gemini-3.8-flash-lite-tts';
+/** The prebuilt voice, listed as "Warm" in the same guide's "Voice options" (2026-11-19). */
+export const SPEECH_VOICE_NAME = 'Sulafat';
+/** No natural voice after this long, from the request to the first sound, means the local voice reads the text (task 23.3). */
+export const SPEECH_TIMEOUT_MS = 4_000;
+/** The most characters of one shown answer that go to the speech model (task 23.3). */
+export const SPEECH_MAX_CHARS = 600;
+/** The sample rate of Gemini's speech audio when the reply doesn't name one: 24 kHz, 16-bit, mono. */
+export const SPEECH_SAMPLE_RATE = 24_000;
+/** The pause after "I heard" before the heard question is sent, unless the User stops it (task 23.2). */
+export const HEARD_SEND_MS = 1_500;
 export const PLAIN_GRADE_MAX = 7;
+/**
+ * The highest reading grade at which the Helper still shows an AI_Model answer that passes every
+ * other check (task 22.6). Flesch-Kincaid jumps on 1 to 3 short sentences, so one long word can
+ * lift a plain answer above PLAIN_GRADE_MAX. Built_In_Text and the Local_Fallback stay at PLAIN_GRADE_MAX.
+ */
+export const AI_GRADE_TOLERANCE = 10;
+/** The least time left in a provider's share for its one rewrite of a too-hard answer (task 22.6). */
+export const REWRITE_MIN_MS = 3_000;
 export const ADVICE_SENTENCE: Readonly<Record<CoreWarningType, string>> = {
   'lookalike-site': 'This site might not be the real <brand>, so close it and type the address yourself.',
   'tech-support': 'This page might be a fake warning, so do not call the number and close the tab.',
+  'brand-login': 'This sign-in page might not be the real <brand>, so close it and type the address yourself.',
 };
 export const SAFETY_NOTES: Readonly<Record<NonNullable<FieldKind>, string>> = {
   sensitive: 'Only type this if the address bar shows the website you meant to visit.',
@@ -182,9 +302,27 @@ export const SUBMIT_WORDS: readonly string[] = [
 
 // Lookalike-site check
 
+/** Edits allowed for a brand label of LOOKALIKE_MIN_LABEL to LOOKALIKE_LONG_LABEL - 1 letters. */
 export const LOOKALIKE_MAX_EDITS = 1;
-/** So labels such as "chase" and "apple" do not match everyday words one edit away. */
+/**
+ * Brand labels shorter than this get only one adjacent swap, one dropped letter, or one doubled
+ * letter as a close spelling (17.2). So labels such as "chase" and "apple" do not match everyday
+ * words one edit away.
+ */
 export const LOOKALIKE_MIN_LABEL = 6;
+/**
+ * Brand labels this short or shorter get no dropped-letter close spelling (17.2). Dropping a letter
+ * from "ups", "irs", or "fb" gives "up", "is", or "b", which are ordinary sites.
+ */
+export const LOOKALIKE_NO_DROP_LABEL = 3;
+/**
+ * Brand names this short or shorter match only as a whole label or a whole hyphen-separated part
+ * (18.2). No typo and no joined word counts, so "ups" and "irs" never warn about a close spelling.
+ */
+export const LOOKALIKE_NO_TYPO_LABEL = 3;
+/** Brand labels of this length or longer get LOOKALIKE_LONG_MAX_EDITS edits (17.2). */
+export const LOOKALIKE_LONG_LABEL = 8;
+export const LOOKALIKE_LONG_MAX_EDITS = 2;
 /** Joined before or after a brand label, as in "paypalsecure". */
 export const LOOKALIKE_EXTRA_WORDS: readonly string[] = [
   'account',
@@ -250,6 +388,7 @@ export const WARNING_HOLDBACK_MS = 600_000;
 export const WARNING_TEXT: Readonly<Record<CoreWarningType, string>> = {
   'lookalike-site': 'This site might not be the real <brand>. Close it and type the address yourself.',
   'tech-support': "Real companies don't do this. Don't call the number. Close the tab.",
+  'brand-login': BRAND_LOGIN_WARNING,
 };
 /** For the checkout-check Stretch_Warning: in dollars, pounds, or euros. Other currencies are not checked. */
 export const LARGE_PAYMENT_LIMIT = 500;
@@ -271,18 +410,18 @@ export const EMAIL_SUBJECT = 'Can you check a website for me?';
 export const CONCERN_SENTENCE: Readonly<Record<CoreWarningType, string>> = {
   'lookalike-site': 'It might not be the real <brand>.',
   'tech-support': 'It looks like a fake computer warning.',
+  'brand-login': 'It might not be the real <brand> sign-in page.',
 };
 /** Each Stretch_Warning module adds its own entry. */
 export const WARNING_TYPE_LABELS: Readonly<Record<CoreWarningType, string>> = {
   'lookalike-site': 'Possible fake copy of a real site',
-  'tech-support': 'Possible fake computer warning',
+  'tech-support': 'Looks like a fake computer warning',
+  'brand-login': 'Possible fake sign-in page',
 };
 export const WARNING_HISTORY_MAX = 1_000;
 
 // Settings and storage
 
-/** The 39-character Google API key format. */
-export const CLOUD_KEY_PATTERN = /^AIza[0-9A-Za-z_-]{35}$/;
-export const CLOUD_CONSENT_TEXT =
-  'Online help sends a short outline of a page to Google Gemini, only for pages where you ask for help. Passwords, card numbers, and anything typed into boxes are never sent.';
+/** A light check of a Gemini API key, after trimming: at least 30 characters and no spaces. Google may change its key format, so the check stays loose. */
+export const CLOUD_KEY_PATTERN = /^\S{30,}$/;
 export const SCHEMA_VERSION = 1;

@@ -73,7 +73,7 @@ const governorImports: Rule.RuleModule = {
 };
 
 export default defineConfig(
-  globalIgnores(['dist/', 'dist-test/', 'test-results/', 'playwright-report/']),
+  globalIgnores(['dist/', 'dist-test/', 'dist-dev/', 'dist-axe/', 'test-results/', 'playwright-report/']),
   js.configs.recommended,
   tseslint.configs.recommended,
   {

@@ -4,9 +4,12 @@
 import type {
   CoreWarningType,
   Decision,
+  HelperName,
   GuidanceStep,
   PageOutline,
   PageSummary,
+  QuestionTarget,
+  QuestionTurn,
   Settings,
   StruggleSignal,
   TabSettings,
@@ -32,19 +35,81 @@ export interface SettingsChangedMessage {
   settings: TabSettings;
 }
 
-/** Content script to service worker. The reply is the offer decision. Never carries key values (1.6). */
+/**
+ * Content script to service worker. The reply is the offer decision. Never carries key values (1.6).
+ * The service worker saves the Page_Key and the flags in the tab's TabRecord, and a signal under
+ * its Page_Key in `signals`, in the order a tab sends them, so a tab reports a Dismissal before
+ * the Speech_Bubble close that follows it.
+ */
 export type WatchEventMessage = { type: 'watch-event'; pageKey: string } & (
   | { kind: 'signal'; signal: StruggleSignal }
   | { kind: 'typing'; typing: boolean }
   | { kind: 'visibility' }                       // asks again after visibilitychange; the service worker works out Visible_Page
   | { kind: 'bubble'; shown: boolean }
   | { kind: 'offer'; outcome: 'accepted' | 'dismissed' | 'closed' }
-  | { kind: 'sync'; typing: boolean; bubbleShown: boolean }   // at retryAt, and in place of a signal whose reply was lost
+  // At start-up, at retryAt, in place of a signal whose reply was lost, after a prerendered
+  // Page is shown, and after a Page comes back from the back-forward cache.
+  | { kind: 'sync'; typing: boolean; bubbleShown: boolean }
 );
 
 export interface WatchEventReply {
   decision: Decision;
   visible: boolean;
+}
+
+/**
+ * Service worker to content script: the offer decision for the tab's Page, made again after a
+ * change that affects every Page, such as typing ending or a Speech_Bubble closing in another
+ * tab (1.9). Sent only for an allow, or for a denial that carries retryAt. The content script
+ * handles it as it handles a watch-event reply, and answers with sendResponse(), because the
+ * service worker treats an unanswered message as a tab without a content script.
+ */
+export type OfferDecisionMessage = { type: 'offer-decision'; pageKey: string } & WatchEventReply;
+
+/**
+ * Service worker to content script, when Chrome reports that a tab with a typing or Speech_Bubble
+ * flag is loading: asks whether a content script whose Watcher has started still runs in the
+ * tab's top frame. The content script answers with sendResponse() and changes nothing. A tab
+ * without one, such as a chrome:// page, an error page, or a new document whose content script
+ * has not started yet, rejects the message.
+ */
+export interface PingMessage {
+  type: 'ping';
+}
+
+/**
+ * Content script to service worker, for Repeated_Error (1.3): the tab's FingerprintStore
+ * (src/watcher/repeated-error.ts) asks to remember the Form_Error fingerprints collected on a
+ * Page_Key. A fingerprint is a Form_Error's text with card and ID numbers hidden, or a field's
+ * label, never what a field holds (6.1). The service worker keeps each one hashed together with
+ * its Page_Key in the tab's TabRecord, so a reload forgets none.
+ */
+export interface RememberErrorsMessage {
+  type: 'remember-errors';
+  pageKey: string;
+  fingerprints: string[];
+}
+
+export interface RememberErrorsReply {
+  seen: number;                                  // how many of the fingerprints the tab had seen on the Page_Key before
+}
+
+/** Content script to service worker: the User sent a form from the tab's document (FingerprintStore.noteSubmit()). */
+export interface NoteSubmitMessage {
+  type: 'note-submit';
+  pageKey: string;
+}
+
+/**
+ * Content script to service worker, once as each new document starts (FingerprintStore.takeSubmit()):
+ * whether the User sent a form from the document before. The service worker forgets the note as it answers.
+ */
+export interface TakeSubmitMessage {
+  type: 'take-submit';
+}
+
+export interface TakeSubmitReply {
+  formSent: boolean;
 }
 
 /** Service worker to content script, for a toolbar click or the summon-ghost shortcut. */
@@ -55,6 +120,7 @@ export interface SummonMessage {
 
 export interface SummonReply {
   summoned: boolean;                             // false for a shortcut press that only moved focus (14.8), which sets no resetAt
+  pageKey: string;                               // the Page_Key whose resetAt the Summon sets (1.10)
 }
 
 /** Content script to service worker. Steps are asked for only from the Next_Step_Button, after a summary. */
@@ -70,11 +136,38 @@ export type HelpRequestMessage = {
       shownWarning?: { type: CoreWarningType; brand?: string };   // a lookalike-site or tech-support warning shown on this Page (4.12)
     }
   | { task: 'steps' }
+  // A typed question (task 23.1): trimmed, redacted, and capped by cleanQuestion(), with up to
+  // QUESTION_HISTORY_MAX earlier turns from the same Speech_Bubble.
+  | { task: 'question'; question: string; history: QuestionTurn[] }
 );
 
-export type HelpResult = { type: 'help-result'; requestId: string } & (
-  | { ok: true; task: 'summary'; summary: PageSummary }
-  | { ok: true; task: 'steps'; steps: GuidanceStep[] }
+/**
+ * Why Gemini didn't answer (22.3): the HTTP status with Google's own `error.status` and
+ * `error.message` as `said`, or a network failure, a timeout, an answer that wasn't JSON, or no
+ * saved key, or an answer that failed the Helper's answer check named in `check` (22.4). It never
+ * holds the key, the request, the answer, or page text.
+ */
+export type CloudProblem =
+  | { kind: 'http'; code: number; said?: string }
+  | { kind: 'network' | 'timeout' | 'unreadable' | 'no-key' }
+  | { kind: 'rejected'; check: AnswerProblem };
+
+/** Which answer check an AI_Model answer failed (design.md "Answer checks"). It holds no page text. */
+export type AnswerProblem = 'schema' | 'quote-marks' | 'sentence-count' | 'reading-grade' | 'microsoft-mark';
+
+/**
+ * How an AI_Model answer that first scored above PLAIN_GRADE_MAX was used (task 22.6): "simpler"
+ * when its rewrite passed, "kept" when the answer shown is within AI_GRADE_TOLERANCE.
+ */
+export type AnswerNote = 'simpler' | 'kept';
+
+// cloudProblem: why Gemini didn't answer, when it was tried and another helper answered (22.3)
+// answerNote: set only when an AI answer was too hard at first (22.6)
+export type HelpResult = { type: 'help-result'; requestId: string; cloudProblem?: CloudProblem } & (
+  | { ok: true; task: 'summary'; summary: PageSummary; answeredBy: HelperName; answerNote?: AnswerNote }   // answeredBy: the provider that answered (21.3)
+  | { ok: true; task: 'steps'; steps: GuidanceStep[]; answeredBy: HelperName; answerNote?: AnswerNote }
+  // target: only an outline selector (task 23.1); the content script drops it unless it matches one element
+  | { ok: true; task: 'question'; answer: string; target?: QuestionTarget; answeredBy: HelperName; answerNote?: AnswerNote }
   | { ok: false }
 );
 
@@ -111,37 +204,127 @@ export interface ModelRunMessage {
   type: 'model-run';
   prompt: string;                                // fixed instructions plus the Page_Outline as delimited JSON
   schema: Record<string, unknown>;               // JSON schema, used as the responseConstraint
+  timeoutMs: number;                             // the offscreen document aborts the prompt after this long
 }
 
 export type ModelRunReply =
   | { ok: true; json: unknown }
   | { ok: false; error: string };                // the error's name only, never page text (design.md "Error Handling")
 
+/**
+ * Content script to service worker, from the User's press of the microphone button (task 23.2).
+ * The service worker records only while "Talk to me" is on, Gemini is chosen, and a key is saved.
+ * The reply comes after the recording ends and Gemini has written down what was said.
+ */
+export interface VoiceStartMessage {
+  type: 'voice-start';
+}
+/** Content script to service worker: the User's second press, or a close. Stops the tab's own recording only. */
+export interface VoiceStopMessage {
+  type: 'voice-stop';
+  cancel?: boolean;                              // true for a close: the recording goes to no one
+}
+/**
+ * What the tab gets for a voice question: the heard words after cleanQuestion(), '' when Gemini
+ * heard no words, or why there are none. It never holds audio.
+ */
+export type VoiceResult =
+  | { ok: true; text: string }
+  | { ok: false; problem: 'off' | 'no-permission' | 'busy' | 'failed' };
+/**
+ * Content script to service worker (task 23.3): read this shown answer aloud with Gemini's
+ * natural voice. The tab sends it only for a shown answer or Page_Summary, while "Read my words
+ * out loud" is on and Gemini is chosen. The service worker checks the settings again.
+ */
+export interface SpeakMessage {
+  type: 'speak';
+  text: string;                                  // the shown answer text only, never the "Answered by" line
+}
+// audio: raw 16-bit little-endian mono PCM as base64; off: the settings don't allow it
+export type SpeakReply =
+  | { ok: true; audio: string; sampleRate: number }
+  | { ok: false; problem: 'off' | 'failed' };
+/**
+ * Service worker to offscreen document: record one voice question (task 23.2). Only the service
+ * worker may send it. The reply comes when the recording ends.
+ */
+export interface RecordStartMessage {
+  type: 'record-start';
+  maxMs: number;                                 // VOICE_MAX_MS
+  silenceMs: number;                             // VOICE_SILENCE_MS
+}
+/** Service worker to offscreen document: stop the recording now. */
+export interface RecordStopMessage {
+  type: 'record-stop';
+}
+// audio: base64 data of one recording, which the service worker sends to Gemini once and drops
+export type RecordReply =
+  | { ok: true; audio: string; mimeType: string }
+  | { ok: false; error: 'no-permission' | 'busy' | 'failed' };
+/**
+ * Caregiver_Panel to service worker (21.4): run the built-in sample outline through the chosen
+ * chain, or through one provider alone. The service worker accepts it only from an extension page.
+ */
+export interface TestHelperMessage {
+  type: 'test-helper';
+  mode: 'chosen' | 'cloud' | 'on-device' | 'rules';
+}
+
+export type TestHelperReply =
+  // model: the id of the Gemini model that answered, when Gemini did (22.5)
+  | { ok: true; summary: string; answeredBy: HelperName; ms: number; cloudProblem?: CloudProblem; model?: string; answerNote?: AnswerNote }
+  // cloud: Gemini had no key or didn't answer; on-device-not-ready: the On_Device_Status isn't "ready"
+  | { ok: false; error: 'cloud' | 'on-device-not-ready' | 'on-device' | 'none'; ms: number; cloudProblem?: CloudProblem };
+
 export type ContentToWorkerMessage =
   | PageStartMessage
   | WatchEventMessage
+  | RememberErrorsMessage
+  | NoteSubmitMessage
+  | TakeSubmitMessage
   | HelpRequestMessage
   | ScamCheckMessage
   | WarningEventMessage
-  | ContactsMessage;
+  | ContactsMessage
+  | VoiceStartMessage
+  | VoiceStopMessage
+  | SpeakMessage;
 
-export type WorkerToContentMessage = SettingsChangedMessage | SummonMessage | WarningEventMessage;
+export type WorkerToContentMessage =
+  | SettingsChangedMessage
+  | OfferDecisionMessage
+  | PingMessage
+  | SummonMessage
+  | WarningEventMessage;
 
-export type WorkerToOffscreenMessage = ModelRunMessage;
+export type WorkerToOffscreenMessage = ModelRunMessage | RecordStartMessage | RecordStopMessage;
 
-export type Message = ContentToWorkerMessage | WorkerToContentMessage | WorkerToOffscreenMessage;
+export type PanelToWorkerMessage = TestHelperMessage;
+
+export type Message = ContentToWorkerMessage | WorkerToContentMessage | WorkerToOffscreenMessage | PanelToWorkerMessage;
 
 /** The reply that each message type gets. */
 export interface ReplyMap {
   'page-start': PageStartReply;
   'settings-changed': void;
   'watch-event': WatchEventReply;
+  'remember-errors': RememberErrorsReply;
+  'note-submit': void;
+  'take-submit': TakeSubmitReply;
+  'offer-decision': void;
+  ping: void;
   summon: SummonReply;
   'help-request': HelpResult;
   'scam-check': ScamCheckReply;
   'warning-event': void;
   contacts: ContactsReply;
   'model-run': ModelRunReply;
+  'test-helper': TestHelperReply;
+  'voice-start': VoiceResult;
+  'voice-stop': void;
+  speak: SpeakReply;
+  'record-start': RecordReply;
+  'record-stop': void;
 }
 
 export type ReplyOf<M extends Message> = ReplyMap[M['type']];

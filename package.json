@@ -10,9 +10,18 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:governor": "vitest run tests/property/property-01.test.ts tests/property/property-02.test.ts tests/property/property-03.test.ts tests/property/property-04.test.ts tests/property/property-10.test.ts tests/property/property-11.test.ts tests/property/property-12.test.ts",
+    "test:e2e": "playwright test",
+    "test:axe": "playwright test tests/e2e/axe.spec.ts",
+    "dev:browser": "node tools/dev-browser.ts",
+    "sprites": "node tools/sprites/generate.ts",
+    "check:addresses": "node tools/check-real-addresses.ts",
+    "check:gemini": "node tools/check-gemini.ts",
+    "check:real-sites": "node tools/check-real-sites.ts",
+    "prepare": "node tools/install-git-hooks.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
     "@types/chrome": "^0.3.7",

@@ -46,10 +46,10 @@ describe('rule order', () => {
   function inputWhere(on: ReadonlySet<DenyReason>): DecideInput {
     return {
       pageKey: PAGE,
-      // One Hesitation sits at the threshold, and a second one lifts the Page above it.
+      // One Abandoned_Form sits at the threshold, and a second one lifts the Page above it.
       signals: on.has('confidence')
-        ? [signal('hesitation', NOW - MINUTE)]
-        : [signal('hesitation', NOW - 2 * MINUTE), signal('hesitation', NOW - MINUTE)],
+        ? [signal('abandoned-form', NOW - MINUTE)]
+        : [signal('abandoned-form', NOW - 2 * MINUTE), signal('abandoned-form', NOW - MINUTE)],
       state: on.has('unreadable')
         ? null
         : {
@@ -188,16 +188,17 @@ describe('cooldown (2.6)', () => {
 });
 
 describe('confidence (1.7 to 1.10)', () => {
-  it('denies while one Hesitation alone sits at the Confidence_Threshold (1.8)', () => {
-    expect(SIGNAL_WEIGHTS.hesitation).toBe(CONFIDENCE_THRESHOLD);
-    expect(decide(allowed({ signals: [signal('hesitation', NOW - MINUTE)] }))).toEqual({
+  it('denies while one Abandoned_Form alone sits at the Confidence_Threshold (1.8)', () => {
+    expect(SIGNAL_WEIGHTS['abandoned-form']).toBe(CONFIDENCE_THRESHOLD);
+    expect(decide(allowed({ signals: [signal('abandoned-form', NOW - MINUTE)] }))).toEqual({
       allow: false,
       reason: 'confidence',
     });
   });
 
   it.each([
-    ['two Hesitations', [signal('hesitation', NOW - 2 * MINUTE), signal('hesitation', NOW - MINUTE)]],
+    ['one Hesitation', [signal('hesitation', NOW - MINUTE)]],
+    ['two Abandoned_Forms', [signal('abandoned-form', NOW - 2 * MINUTE), signal('abandoned-form', NOW - MINUTE)]],
     ['a Rage_Click', [signal('rage-click', NOW - MINUTE)]],
     ['a Repeated_Error', [signal('repeated-error', NOW - MINUTE)]],
     ['a Hesitation and an Abandoned_Form', [signal('hesitation', NOW - 2 * MINUTE), signal('abandoned-form', NOW - MINUTE)]],
@@ -206,7 +207,7 @@ describe('confidence (1.7 to 1.10)', () => {
   });
 
   it('leaves out signals recorded up to the latest offer or Summon on the Page (1.10)', () => {
-    const signals = [signal('rage-click', NOW - 5 * MINUTE), signal('hesitation', NOW - MINUTE)];
+    const signals = [signal('rage-click', NOW - 5 * MINUTE), signal('abandoned-form', NOW - MINUTE)];
     expect(decide(allowed({ signals }, { resetAt: { [PAGE]: NOW - 5 * MINUTE } }))).toMatchObject({ reason: 'confidence' });
     expect(decide(allowed({ signals }, { resetAt: { [PAGE]: NOW - 5 * MINUTE - 1 } }))).toEqual({ allow: true });
   });
@@ -231,7 +232,7 @@ describe('struggleConfidence (1.7, 1.10)', () => {
       signal('hesitation', NOW - MINUTE),
       signal('abandoned-form', NOW),
     ];
-    expect(struggleConfidence(signals, PAGE, none, NOW)).toBe(6);
+    expect(struggleConfidence(signals, PAGE, none, NOW)).toBe(7);
   });
 
   it("leaves out other Pages' signals", () => {

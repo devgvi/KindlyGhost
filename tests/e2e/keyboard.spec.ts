@@ -1,0 +1,60 @@
+// A keyboard-only pass through the offer, the Page_Summary, and Show_Me_Mode, in the axe test
+// build, so locators can tell which control in the open shadow root has focus. The User uses only
+// Tab, Enter, Esc, and the Summon shortcut. The offer never takes focus, the shortcut moves focus
+// to it, and focus goes back to the Page element that had it when the bubble closes.
+// Criteria: 3.10, 14.2, 14.8, 14.13, 16.12.
+import { ERROR_SETTLE_MS } from '../../src/shared/constants.ts';
+import { BUTTON_LABELS, OFFER_MESSAGE } from '../../src/ui/text.ts';
+import { expect, test } from './fixtures.ts';
+import { AXE_EXTENSION_DIR } from './global-setup.ts';
+import { openForm, openPanel, pressSummonShortcut } from './ghost-flow.ts';
+
+test.use({ extensionDir: AXE_EXTENSION_DIR });
+
+test('the User goes through the offer, the summary, and Show_Me_Mode with keys only, and focus comes back on close', async ({
+  context,
+  page,
+  extensionId,
+  serviceWorker,
+  fixtureOrigin,
+}) => {
+  await openPanel(page, extensionId);
+  const tab = await openForm(context, fixtureOrigin);
+
+  // Tab to the first field and send the empty form with Enter, twice. Each time the form moves
+  // focus to its error summary, which has a link for each of the three fields. The same errors
+  // again are Repeated_Errors, enough for an offer.
+  const fullName = tab.locator('#full-name');
+  const errorSummary = tab.locator('.error-summary');
+  await tab.keyboard.press('Tab');
+  await expect(fullName).toBeFocused();
+  await tab.keyboard.press('Enter');
+  await expect(errorSummary).toBeFocused();
+  await tab.waitForTimeout(ERROR_SETTLE_MS + 500);
+  for (let count = 0; count < 4; count++) await tab.keyboard.press('Tab');
+  await expect(fullName).toBeFocused();
+  await tab.keyboard.press('Enter');
+  await expect(errorSummary).toBeFocused();
+
+  // The offer appears without taking focus (3.10), and the shortcut moves focus to it (14.8).
+  await expect(tab.getByText(OFFER_MESSAGE, { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(errorSummary).toBeFocused();
+  await pressSummonShortcut(serviceWorker, tab);
+  await expect(tab.getByRole('button', { name: BUTTON_LABELS.accept })).toBeFocused();
+
+  // Enter accepts, and the Page_Summary comes with its Next_Step_Button in the Tab order.
+  await tab.keyboard.press('Enter');
+  const next = tab.getByRole('button', { name: BUTTON_LABELS.next });
+  await expect(next).toBeVisible({ timeout: 15_000 });
+  await tab.keyboard.press('Tab');
+  await expect(next).toBeFocused();
+
+  // Enter starts Show_Me_Mode, and its first step shows the Stop button.
+  await tab.keyboard.press('Enter');
+  await expect(tab.getByRole('button', { name: BUTTON_LABELS.stop })).toBeVisible({ timeout: 15_000 });
+
+  // Esc closes the bubble, and focus goes back to the error summary (14.13).
+  await tab.keyboard.press('Escape');
+  await expect(tab.getByRole('button', { name: BUTTON_LABELS.stop })).toBeHidden();
+  await expect(errorSummary).toBeFocused();
+});

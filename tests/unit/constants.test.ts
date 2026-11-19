@@ -17,11 +17,15 @@ import {
 } from '../../src/shared/constants.ts';
 
 describe('signal weights', () => {
-  it('keep one Hesitation at the threshold, while a Rage_Click or two Hesitations cross it', () => {
-    expect(SIGNAL_WEIGHTS.hesitation).toBeLessThanOrEqual(CONFIDENCE_THRESHOLD);
+  it('let one Hesitation, Rage_Click, or Repeated_Error cross the threshold', () => {
+    expect(SIGNAL_WEIGHTS.hesitation).toBeGreaterThan(CONFIDENCE_THRESHOLD);
     expect(SIGNAL_WEIGHTS['rage-click']).toBeGreaterThan(CONFIDENCE_THRESHOLD);
     expect(SIGNAL_WEIGHTS['repeated-error']).toBeGreaterThan(CONFIDENCE_THRESHOLD);
-    expect(2 * SIGNAL_WEIGHTS.hesitation).toBeGreaterThan(CONFIDENCE_THRESHOLD);
+  });
+
+  it('keep one Abandoned_Form at the threshold, while two cross it', () => {
+    expect(SIGNAL_WEIGHTS['abandoned-form']).toBeLessThanOrEqual(CONFIDENCE_THRESHOLD);
+    expect(2 * SIGNAL_WEIGHTS['abandoned-form']).toBeGreaterThan(CONFIDENCE_THRESHOLD);
   });
 });
 

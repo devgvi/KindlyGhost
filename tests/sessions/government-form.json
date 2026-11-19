@@ -1,0 +1,18 @@
+{
+  "title": "Government form: stuck on the National Insurance number",
+  "page": "government-form.html",
+  "steps": [
+    { "do": "pause", "ms": 18000, "note": "Reads the page and is not sure where to start" },
+    { "do": "click", "target": "#full-name" },
+    { "do": "keys", "target": "#full-name", "count": 14 },
+    { "do": "click", "target": "#postcode", "note": "Skips the National Insurance number, which they do not have to hand" },
+    { "do": "keys", "target": "#postcode", "count": 7 },
+    { "do": "click", "target": "#continue", "note": "The page shows an error summary and an error on the empty field" },
+    { "do": "pause", "ms": 6000, "note": "Reads the errors" },
+    { "do": "click", "target": "#continue", "note": "Tries again without a change, and both errors come back" },
+    { "do": "click", "target": "#ni-number" },
+    { "do": "keys", "target": "#ni-number", "count": 3, "note": "Starts to type the number from memory, then stops" },
+    { "do": "pause", "ms": 33000, "note": "Gives up and leaves the form" }
+  ],
+  "signals": { "hesitation": 2, "rage-click": 0, "repeated-error": 2, "abandoned-form": 1 }
+}

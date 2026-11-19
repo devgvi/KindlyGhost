@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kindly Ghost</title>
+    <style>
+      body {
+        margin: 0;
+        min-width: 16em;
+        max-width: 22em;
+        padding: 1em;
+        font: 20px/1.5 Verdana, "DejaVu Sans", Arial, sans-serif;
+        color: #1f2340;
+        background: #ffffff;
+        overflow-wrap: anywhere;
+      }
+      p {
+        margin: 0 0 1em;
+      }
+      button {
+        min-width: 3em;
+        min-height: 2em;
+        padding: 0.25em 1em;
+        font: inherit;
+        color: inherit;
+        background: #ffffff;
+        border: 0.1em solid #3f4466;
+        border-radius: 0.4em;
+      }
+      :focus-visible {
+        outline: 0.15em solid #1f4fd1;
+        outline-offset: 0.15em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p id="message"></p>
+      <button id="ok" type="button"></button>
+    </main>
+    <script type="module" src="./restricted.ts"></script>
+  </body>
+</html>

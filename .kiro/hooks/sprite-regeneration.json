@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Sprite regeneration",
+      "trigger": "PostFileSave",
+      "description": "Runs npm run sprites, which regenerates every Ghost animation state, when the Ghost_Sprite_Source, tools/sprites/ghost-source.svg, is saved (Requirement 16 criterion 7, design.md \"Kiro hooks\").",
+      "matcher": "(^|[\\\\/])tools[\\\\/]sprites[\\\\/]ghost-source\\.svg$",
+      "action": {
+        "type": "command",
+        "command": "npm run sprites"
+      }
+    }
+  ]
+}

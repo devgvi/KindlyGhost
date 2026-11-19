@@ -1,2 +1,208 @@
 // Content script entry point (manifest `content_scripts`). Chrome injects it as a classic
-// script at document_start in the top frame of every Page.
+// script at document_start in the top frame of every Page. It only connects modules to Chrome
+// messaging: it asks the service worker for the settings with page-start, starts the Watcher and
+// its link to the Interruption_Governor host, passes the link each offer-decision message, and
+// starts the Ghost_UI's overlay.
+import { startBrandLoginCheck } from './scam/brand-login.ts';
+import { BRANDS } from './scam/brands.ts';
+import { lookalikeBrand } from './scam/lookalike.ts';
+import { startTechSupportCheck } from './scam/tech-support.ts';
+import type { ContentToWorkerMessage, SpeakReply } from './shared/messages.ts';
+import { OUTLINE_MAX_CHARS, OUTLINE_MAX_CHARS_CLOUD } from './shared/constants.ts';
+import { pageKeyOf } from './shared/page-key.ts';
+import { isTrustedHost, readSettings } from './shared/settings.ts';
+import { startBubble, type BubbleSettings, type SpeechBubble } from './ui/bubble.ts';
+import { startOverlay, type Overlay } from './ui/overlay.ts';
+import { startShowMe, type ShowMe } from './ui/show-me.ts';
+import { createNaturalSpeaker, webAudioPlayer } from './ui/natural-speaker.ts';
+import { createSpeaker } from './ui/speaker.ts';
+import { askButton, askSomeone } from './ui/caregiver-message.ts';
+import { startWarningCards, type WarningCard, type WarningCards } from './ui/warning-card.ts';
+import { linkWatcher, type GovernorLink } from './watcher/governor-link.ts';
+import { helpRequester } from './watcher/help-request.ts';
+import { voiceRequester } from './watcher/voice-request.ts';
+import { currentPageKey } from './watcher/index.ts';
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** The Caregiver's trusted websites (17.4). Set from page-start and each settings-changed message. */
+let trustedSites: readonly string[] = [];
+
+/** Whether Gemini is chosen (Model_Location in TabSettings), which gives help requests the larger outline cap (task 23.5). */
+let cloudChosen = false;
+
+/** The outline cap for the next help request. The service worker trims it again for the on-device AI. */
+function outlineMaxChars(): number {
+  return cloudChosen ? OUTLINE_MAX_CHARS_CLOUD : OUTLINE_MAX_CHARS;
+}
+
+/** Voice_Output, the Summon shortcut, and the "Talk to me" flag with Model_Location from TabSettings, which readSettings() leaves out of the shortcut. */
+function bubbleSettings(raw: unknown): BubbleSettings {
+  const shortcut = isObject(raw) && typeof raw.summonShortcut === 'string' ? raw.summonShortcut : '';
+  const { voiceOutput, talkToMe, modelLocation } = readSettings(raw);
+  return { voiceOutput, summonShortcut: shortcut, talkToMe, modelLocation };
+}
+
+/** Sends a message to the service worker. A message that Chrome cannot send rejects, as one whose reply is lost does. */
+async function send(message: ContentToWorkerMessage): Promise<unknown> {
+  return chrome.runtime.sendMessage(message);
+}
+
+/** Asks the service worker to read one shown answer in Gemini's natural voice (task 23.3). Any odd reply counts as a failure. */
+async function requestSpeech(text: string): Promise<SpeakReply> {
+  const reply = await send({ type: 'speak', text });
+  if (isObject(reply) && reply.ok === true && typeof reply.audio === 'string' && typeof reply.sampleRate === 'number') {
+    return { ok: true, audio: reply.audio, sampleRate: reply.sampleRate };
+  }
+  return { ok: false, problem: 'failed' };
+}
+
+/**
+ * Answers each offer-decision message with sendResponse(), even one that the link ignores,
+ * because the service worker treats an unanswered message as a tab without a content script.
+ * It answers each ping too, and does nothing else for it: the service worker sends one when the
+ * tab starts loading, to learn whether this content script, with its Watcher started, still runs
+ * in the tab (design.md "Interruption_Governor", per-tab flags). This listener starts only after
+ * the Watcher, so a new document answers no ping before then. A summon message goes to the
+ * Speech_Bubble; without one (no overlay), the reply says nothing was summoned. A
+ * settings-changed message passes Voice_Output and the Summon shortcut to the Speech_Bubble,
+ * closes a shown Unsolicited_Offer when Quiet_Mode is on, sets the Text_Size, and passes the new
+ * times to the Watcher, with no reply (13.4). Other messages are left for the listeners of later tasks.
+ */
+function listen(link: GovernorLink, overlay: Overlay | null, bubble: SpeechBubble | null): void {
+  chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+    if (!isObject(message)) return false;
+    if (message.type === 'ping') {
+      sendResponse();
+      return false;
+    }
+    if (message.type === 'summon') {
+      const source = message.source === 'shortcut' ? 'shortcut' : 'toolbar';
+      sendResponse(bubble?.summon(source) ?? { summoned: false, pageKey: currentPageKey() });
+      return false;
+    }
+    if (message.type === 'settings-changed') {
+      const { quietMode, textSize, hesitationMs, abandonMs } = readSettings(message.settings);
+      trustedSites = readSettings(message.settings).trustedSites;
+      cloudChosen = readSettings(message.settings).modelLocation === 'cloud';
+      bubble?.updateSettings(bubbleSettings(message.settings));
+      // Closing it is no Dismissal: the User did not turn it down.
+      if (quietMode && bubble?.state?.kind === 'offer') bubble.show(null);
+      overlay?.setTextSize(textSize);
+      link.setTimes({ hesitationMs, abandonMs });
+      return false;
+    }
+    if (message.type !== 'offer-decision') return false;
+    try {
+      link.receive(message);
+    } finally {
+      sendResponse();
+    }
+    return false;
+  });
+}
+
+/**
+ * Checks the host name against the Brand_List at page load, with no AI_Model and no network,
+ * and shows the lookalike-site Scam_Warning card on a match (8.1, 8.2). It also starts the
+ * tech-support check, which shows its card once per Page load at SCAM_CLEAR_SCORE (8.3). Neither
+ * reads Quiet_Mode or the Offer_Budget, so both show in Quiet_Mode too (8.16). A lookalike-site
+ * warning closed on this Page_Key within WARNING_HOLDBACK_MS, as the page-start reply lists,
+ * stays closed (8.15).
+ */
+export function startScamWarnings(overlay: Overlay, link: GovernorLink, reply: unknown, summonShortcut: () => string, bubble: SpeechBubble): WarningCards {
+  const closed = isObject(reply) && Array.isArray(reply.closedWarnings) ? reply.closedWarnings : [];
+  // Each card gets the Ask_Someone_Button, whose message names the card's warning (9.1, 9.10).
+  const onShown = (card: WarningCard): void => {
+    const warning = { type: card.type, ...(card.brand === undefined ? {} : { brand: card.brand }) };
+    card.actions.append(askButton(document, () => void askSomeone(document, send, (state) => bubble.show(state), warning).catch(logContentError)));
+  };
+  const cards = startWarningCards({ regions: overlay.regions, summonShortcut, onShown, onBubbleShown: (shown) => link.setBubbleShown(shown) });
+  // The page-start reply carries the trusted websites that this Page loads with (17.4).
+  const replySites = readSettings(isObject(reply) ? reply.settings : undefined).trustedSites;
+  const trusted = isTrustedHost(location.hostname, replySites);
+  const brand = trusted ? null : lookalikeBrand(location.hostname, BRANDS);
+  if (brand !== null && !closed.includes('lookalike-site')) cards.show({ type: 'lookalike-site', brand: brand.name });
+  startTechSupportCheck(document, () => cards.show({ type: 'tech-support' }));
+  if (!closed.includes('brand-login')) {
+    startBrandLoginCheck(
+      document,
+      location.hostname,
+      (brand) => cards.show({ type: 'brand-login', brand: brand.name }),
+      (host) => isTrustedHost(host, trustedSites),
+    );
+  }
+  return cards;
+}
+
+async function start(): Promise<void> {
+  const pageKey = pageKeyOf(new URL(location.href));
+  const reply = await send({ type: 'page-start', pageKey, domain: location.hostname }).catch(() => undefined);
+  // Without an answer, the Watcher uses the default Hesitation_Time and Abandon_Time, and the
+  // Ghost_UI the default Text_Size.
+  const rawSettings = isObject(reply) ? reply.settings : undefined;
+  const { hesitationMs, abandonMs, textSize } = readSettings(rawSettings);
+  trustedSites = readSettings(rawSettings).trustedSites;
+  cloudChosen = readSettings(rawSettings).modelLocation === 'cloud';
+  const link = linkWatcher({ send, hesitationMs, abandonMs });
+  // The Ghost_UI's overlay host goes on the Page once the body exists. It starts after the
+  // Watcher, so a Ghost_UI that fails stops no Struggle_Signal. The overlay that it returns holds
+  // the only reference to the closed shadow root, for the rest of the Ghost_UI (tasks 8.4 to
+  // 8.11), and is null in a browser without popovers.
+  let bubble: SpeechBubble | null = null;
+  let overlay: Overlay | null = null;
+  try {
+    // After a reload of the extension this script loses its connection to Chrome, and
+    // chrome.runtime.id becomes undefined, so its overlay gives way to the new instance's.
+    overlay = startOverlay({ textSize, isCurrent: () => chrome.runtime?.id !== undefined });
+    if (overlay !== null) {
+      const help = helpRequester({ send, pageKey: currentPageKey, outlineMaxChars });
+      // The bubble and Show_Me_Mode each need the other, so the bubble's callbacks look it up late.
+      let showMe: ShowMe | null = null;
+      bubble = startBubble({
+        overlay,
+        link,
+        help,
+        pageKey: currentPageKey,
+        onHelpOutcome: (outcome) => showMe?.showSummary(outcome),
+        onNextStep: () => showMe?.next(),
+        onShow: (state) => showMe?.bubbleChanged(state),
+        onAnswerTarget: (target, state) => showMe?.pointAt(target, state),
+        // The tab never opens the microphone: the service worker records in the offscreen document (task 23.2).
+        voice: voiceRequester(send),
+        // With Gemini chosen, answers are read in Gemini's natural voice, and the rest locally (task 23.3).
+        speaker: createNaturalSpeaker({ local: createSpeaker(), useCloud: () => cloudChosen, request: requestSpeech, player: webAudioPlayer() }),
+        settings: bubbleSettings(rawSettings),
+        onAskSomeone: () => {
+          askSomeone(document, send, (state) => bubble?.show(state)).catch(logContentError);
+        },
+      });
+      showMe = startShowMe({ overlay, bubble, help });
+      link.setOfferHandler(bubble.showOffer);
+      startScamWarnings(overlay, link, reply, () => bubbleSettings(rawSettings).summonShortcut, bubble);
+    }
+  } finally {
+    listen(link, overlay, bubble);
+  }
+}
+
+/** Logs only the module and the error's name, never page text (design.md "Error Handling"). */
+function logContentError(error: unknown): void {
+  console.error('content:', error instanceof Error ? error.name : 'Error');
+}
+
+/**
+ * Set on the isolated world's global object by the first run. The service worker injects this
+ * script into tabs that were open before an install, update, or reload (summon.ts), so a tab can
+ * get it twice in the same world, and the second run must do nothing. A script from an earlier
+ * extension instance runs in its own world and can't see this flag; the overlay replaces its host.
+ */
+const STARTED_FLAG = '__kindlyGhostContentStarted';
+
+const world = globalThis as typeof globalThis & { [STARTED_FLAG]?: true };
+if (world[STARTED_FLAG] !== true) {
+  world[STARTED_FLAG] = true;
+  start().catch(logContentError);
+}

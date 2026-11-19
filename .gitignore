@@ -2,11 +2,16 @@
 node_modules/
 dist/
 dist-test/
+dist-dev/
+dist-axe/
 
-# Playwright output
+# Playwright output, and the Playwright MCP server's page snapshots and logs
 test-results/
 playwright-report/
+.playwright-mcp/
 
+# The totals of the last npm run check:real-sites (task 23.5)
+tools/real-sites-score.json
 # Logs and system files
 *.log
 .DS_Store

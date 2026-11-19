@@ -1,0 +1,131 @@
+<!doctype html>
+<!--
+  A saved copy of a government form, for the recorded sessions in tests/sessions/ and the
+  end-to-end tests. It follows the usual pattern of government services: one question page with
+  labels and hints, a "Continue" button, and on a try with empty fields, an error summary at the
+  top and an error message on each field, which a script shows without a reload.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Your details - Apply for an older person's bus pass - Example County Council</title>
+    <style>
+      body { margin: 0; font: 19px/1.3 Arial, Helvetica, sans-serif; color: #0b0c0c; background: #fff; }
+      .site-header { background: #0b0c0c; color: #fff; padding: 12px 30px; font-size: 24px; font-weight: bold; }
+      .service-name { padding: 10px 30px; border-bottom: 10px solid #1d70b8; font-weight: bold; }
+      main { max-width: 640px; padding: 20px 30px 60px; }
+      h1 { font-size: 36px; margin: 10px 0 30px; }
+      .form-group { margin-bottom: 30px; }
+      .form-group--error { border-left: 5px solid #d4351c; padding-left: 15px; }
+      label { display: block; font-weight: bold; margin-bottom: 5px; }
+      .hint { color: #505a5f; margin-bottom: 15px; }
+      input { font: inherit; width: 100%; max-width: 20em; box-sizing: border-box; padding: 5px; border: 2px solid #0b0c0c; }
+      input:focus { outline: 3px solid #ffdd00; outline-offset: 0; box-shadow: inset 0 0 0 2px #0b0c0c; }
+      .input--error { border-color: #d4351c; }
+      .error-message { color: #d4351c; font-weight: bold; margin: 0 0 15px; }
+      .error-summary { border: 5px solid #d4351c; padding: 15px 20px; margin-bottom: 30px; }
+      .error-summary h2 { font-size: 24px; margin: 0 0 15px; }
+      .error-summary ul { margin: 0; padding: 0; list-style: none; }
+      .error-summary a { color: #d4351c; font-weight: bold; }
+      .error-summary:focus { outline: 3px solid #ffdd00; }
+      .panel { background: #00703c; color: #fff; padding: 20px; margin-bottom: 30px; }
+      .button { font: inherit; color: #fff; background: #00703c; border: 0; box-shadow: 0 2px 0 #002d18; padding: 8px 12px; cursor: pointer; }
+      .visually-hidden { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    </style>
+  </head>
+  <body>
+    <header class="site-header">Example County Council</header>
+    <div class="service-name">Apply for an older person's bus pass</div>
+    <main id="main-content">
+      <h1>Your details</h1>
+      <form id="details-form" action="/government-form.html" method="post" novalidate>
+        <div class="form-group" id="full-name-group">
+          <label for="full-name">Full name</label>
+          <input id="full-name" name="full-name" type="text" autocomplete="name" spellcheck="false" required>
+        </div>
+        <div class="form-group" id="ni-number-group">
+          <label for="ni-number">National Insurance number</label>
+          <div class="hint" id="ni-number-hint">It's on your National Insurance card, benefit letter, payslip or P60. For example, 'QQ 12 34 56 C'.</div>
+          <input id="ni-number" name="ni-number" type="text" spellcheck="false" aria-describedby="ni-number-hint" required>
+        </div>
+        <div class="form-group" id="postcode-group">
+          <label for="postcode">Postcode</label>
+          <input id="postcode" name="postcode" type="text" autocomplete="postal-code" spellcheck="false" required>
+        </div>
+        <button type="submit" class="button" id="continue">Continue</button>
+      </form>
+    </main>
+    <script>
+      const TITLE = document.title;
+      const FIELDS = [
+        { id: 'full-name', message: 'Enter your full name', hint: '' },
+        { id: 'ni-number', message: 'Enter your National Insurance number', hint: 'ni-number-hint' },
+        { id: 'postcode', message: 'Enter your postcode', hint: '' },
+      ];
+      const form = document.getElementById('details-form');
+
+      if (new URLSearchParams(location.search).has('sent')) {
+        const panel = document.createElement('div');
+        panel.className = 'panel';
+        panel.textContent = 'Thank you. We have your details.';
+        form.before(panel);
+      }
+
+      /** Shows the errors for the empty fields, in place of any shown before. */
+      function showErrors(empty) {
+        document.querySelector('.error-summary')?.remove();
+        for (const field of FIELDS) {
+          const input = document.getElementById(field.id);
+          document.getElementById(`${field.id}-error`)?.remove();
+          document.getElementById(`${field.id}-group`).classList.remove('form-group--error');
+          input.classList.remove('input--error');
+          input.removeAttribute('aria-invalid');
+          if (field.hint) input.setAttribute('aria-describedby', field.hint);
+          else input.removeAttribute('aria-describedby');
+        }
+        document.title = empty.length > 0 ? `Error: ${TITLE}` : TITLE;
+        if (empty.length === 0) return;
+
+        const summary = document.createElement('div');
+        summary.className = 'error-summary';
+        summary.setAttribute('role', 'alert');
+        summary.tabIndex = -1;
+        const heading = document.createElement('h2');
+        heading.textContent = 'There is a problem';
+        const list = document.createElement('ul');
+        for (const field of empty) {
+          const item = document.createElement('li');
+          const link = document.createElement('a');
+          link.href = `#${field.id}`;
+          link.textContent = field.message;
+          item.append(link);
+          list.append(item);
+
+          const input = document.getElementById(field.id);
+          const error = document.createElement('p');
+          error.id = `${field.id}-error`;
+          error.className = 'error-message';
+          const hidden = document.createElement('span');
+          hidden.className = 'visually-hidden';
+          hidden.textContent = 'Error:';
+          error.append(hidden, ` ${field.message}`);
+          input.before(error);
+          document.getElementById(`${field.id}-group`).classList.add('form-group--error');
+          input.classList.add('input--error');
+          input.setAttribute('aria-invalid', 'true');
+          input.setAttribute('aria-describedby', [field.hint, error.id].filter(Boolean).join(' '));
+        }
+        summary.append(heading, list);
+        document.querySelector('h1').before(summary);
+        summary.focus();
+      }
+
+      form.addEventListener('submit', (event) => {
+        const empty = FIELDS.filter((field) => document.getElementById(field.id).value.trim() === '');
+        showErrors(empty);
+        if (empty.length > 0) event.preventDefault();
+      });
+    </script>
+  </body>
+</html>

@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { build, defineConfig, type Plugin, type ResolvedConfig } from 'vite';
 import { manifest } from './manifest.config.ts';
+import { CLOUD_STUB_BUILD_MODE, CLOUD_STUB_ORIGIN } from './src/helper/cloud-endpoint.ts';
 
 const fromRoot = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 
@@ -13,15 +14,32 @@ const CONTENT_SCRIPTS: Record<string, string> = {
   'content.js': fromRoot('src/content.ts'),
 };
 
+/**
+ * The manifest for a Vite mode. The cloud-stub test build may also connect to the local stub
+ * server; every other build, the release build included, uses manifest.config.ts as it is.
+ */
+function manifestFor(mode: string): chrome.runtime.ManifestV3 {
+  if (mode !== CLOUD_STUB_BUILD_MODE) return manifest;
+  const policy = manifest.content_security_policy.extension_pages.replace(
+    'connect-src',
+    `connect-src ${CLOUD_STUB_ORIGIN}`,
+  );
+  return { ...manifest, content_security_policy: { extension_pages: policy } };
+}
+
 /** Writes the manifest from manifest.config.ts into the build output. */
 function emitManifest(): Plugin {
+  let mode = '';
   return {
     name: 'kindly-ghost:manifest',
+    configResolved(config) {
+      mode = config.mode;
+    },
     generateBundle() {
       this.emitFile({
         type: 'asset',
         fileName: 'manifest.json',
-        source: `${JSON.stringify(manifest, null, 2)}\n`,
+        source: `${JSON.stringify(manifestFor(mode), null, 2)}\n`,
       });
     },
   };
@@ -68,6 +86,8 @@ export default defineConfig({
       input: {
         background: fromRoot('src/background/index.ts'),
         panel: fromRoot('src/panel/index.html'),
+        restricted: fromRoot('src/popup/restricted.html'),
+        offscreen: fromRoot('src/offscreen/index.html'),
       },
       output: {
         entryFileNames: '[name].js',

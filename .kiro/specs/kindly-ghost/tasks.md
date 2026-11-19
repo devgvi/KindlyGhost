@@ -2,7 +2,9 @@
 
 ## Overview
 
-This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript with Vite, Vitest, fast-check, Playwright, and axe-core, as design.md describes. The order follows the source document: scaffold, a spike on the design's open points, the Interruption_Governor, the Watcher, the Page_Outline with redaction, the Helper, the Ghost_UI, the Caregiver_Panel, accessibility, the real-world flows, the scam safety nets, and delivery. Each correctness property in design.md has one required test file, `tests/property/property-NN.test.ts`, written in a task placed next to the code it tests. Only the Requirement 11 Stretch_Warnings and the Voice_Input stretch feature are optional.
+This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript with Vite, Vitest, fast-check, Playwright, and axe-core, as design.md describes. The remaining work was cut to about 15 tasks so that the result is a good hackathon demo of what the source document asks for, not a production product. The order is: finish the Page_Outline, the Helper (Local_Fallback and the on-device model), the Ghost_UI, the Caregiver_Panel, accessibility, the scam safety nets, "Ask someone I trust", the demo flows, and delivery. Each property test is one short file, `tests/property/property-NN.test.ts`, written in the task that builds the code it tests.
+
+Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17), the Warning_History (Requirement 10), the Scam_Warning hold-back (8.15), model-decided Ambiguous_Cases (8.6 to 8.8, 8.17, 8.20), shown warnings changing the Helper (4.12, 5.20, 5.21), continue-helping on a new Page (5.14), the Stretch_Warnings (Requirement 11), properties 13 to 18, and the timing and live-site tests. Section 21 brings back the Cloud_Model (Requirement 7 criteria 1, 4 to 7, 9, 10, 13, and 16) as an online Gemini choice. Section 23 brings back Voice_Input (2.7, 12.9, 12.10) as an opt-in that uses Gemini.
 
 ## Tasks
 
@@ -37,21 +39,14 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - On `runtime.onInstalled`, write DEFAULT_SETTINGS on install, fill only missing keys on update, and run migrations up to SCHEMA_VERSION; answer `page-start` with TabSettings
     - _Requirements: 3.2, 3.12, 7.2, 13.2, 13.3, 13.7_
 
-- [ ] 2. Spike the design's open points
-  - [ ] 2.1 Probe LanguageModel and speech synthesis in extension contexts
-    - Build a throwaway probe extension in `spikes/model-voice/` that checks whether the service worker can call `LanguageModel.availability()`, `create()`, and `prompt()` directly or needs the offscreen document, and that reads `inputQuota` against OUTLINE_MAX_CHARS
-    - Check whether `speechSynthesis.speak()` with a `localService` voice works in a content script before any user gesture on the Page, and whether `chrome.tts` with a voice whose `remote` is `false` does
-    - Run the model probe in Google Chrome 138 or later, because Playwright's Chromium has no Gemini Nano; if no such browser is available, record that and keep the design's defaults (offscreen document, `speechSynthesis`)
-    - Record each result and the chosen option in `spikes/model-voice/FINDINGS.md`
-    - _Requirements: 7.8, 7.11, 12.1, 12.2_
-
+- [x] 2. Spike the design's open points
   - [x] 2.2 Probe pointerdown on disabled buttons and the overlay under a modal dialog
     - With Playwright pages in `spikes/dom/`, check whether trusted `pointerdown` events fire on a disabled `<button>`, and choose the Rage_Click event source from the result
     - Check whether a `popover="manual"` overlay host stays operable while the Page shows a modal `<dialog>`, whether moving the host into the open dialog fixes it, and whether re-showing it on `fullscreenchange` keeps it in front
     - Record each result and the chosen option in `spikes/dom/FINDINGS.md`
     - _Requirements: 1.2, 2.8, 8.12, 8.19_
 
-- [ ] 3. Build the Interruption_Governor
+- [x] 3. Build the Interruption_Governor
   - [x] 3.1 Implement `struggleConfidence()` and `decide()`
     - Write both as pure functions in `src/governor/`, with the nine ordered rules, `retryAt`, and the clock-change rule from design.md
     - Unit-test each deny reason and the rule order
@@ -97,457 +92,501 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     - **Validates: Requirements 3.8, 3.9, 3.13**
     - Write `tests/property/property-12.test.ts`
 
-  - [ ] 3.10 Implement the Interruption_Governor host in the service worker
+  - [x] 3.10 Implement the Interruption_Governor host in the service worker
     - In `src/background/governor-host.ts`, run one decision at a time over the stored `governor` record and settings, passing `null` when a read fails or the stored Offer_Budget or Quiet_Mode is invalid
     - On allow, save the offer time, `resetAt`, and the tab's Speech_Bubble flag before replying; set `resetAt` on a Summon and `dismissedAt` on a Dismissal; return `retryAt` with time-bound denials
     - Unit-test two tabs asking at once for the last place in the Offer_Budget, and recovery after unreadable state
     - _Requirements: 1.9, 1.10, 2.6, 3.1, 3.7, 3.12, 3.13_
 
-  - [ ] 3.11 Add per-tab session state and Visible_Page tracking
+  - [x] 3.11 Add per-tab session state and Visible_Page tracking
     - In `src/background/tabs.ts`, keep each tab's TabRecord in `chrome.storage.session`, derive `activeTyping` from any tab's typing flag, and answer Visible_Page from `tab.active` and the window state
     - Clear a tab's flags when it closes or loads a new document, and re-run `decide()` for each Visible_Page tab when an input changes
     - _Requirements: 3.4, 3.8, 3.9, 6.8_
 
-  - [ ] 3.12 Add the Governor-properties Kiro hook
+  - [x] 3.12 Add the Governor-properties Kiro hook
     - Add the `test:governor` npm script, which runs `property-01` to `property-04` and `property-10` to `property-12` in `tests/property/`
     - Add a hook in `.kiro/hooks/` that runs `npm run test:governor` when a file under `src/governor/` is saved
     - _Requirements: 16.5_
 
-  - [ ] 3.13 Add the git pre-commit property-test hook
-    - Install Husky from the `prepare` script and add a `pre-commit` hook that runs `vitest run tests/property`, so a new property file joins the run without a hook change
+  - [x] 3.13 Add the git pre-commit property-test hook
+    - Run `tools/install-git-hooks.mjs` from the `prepare` script. It writes `.git/hooks/pre-commit`, which calls `tools/pre-commit.sh`, never changes Git config, and leaves a `pre-commit` file that it did not write unchanged
+    - Git runs that file when `core.hooksPath` is not set, and Code Defender's `pre-commit` hook runs it when `core.hooksPath` points at Code Defender, so Code Defender's hooks stay on. Do not use Husky, which always sets `core.hooksPath`
+    - In `tools/pre-commit.sh`, run `vitest run tests/property`, so a new property file joins the run without a hook change
     - Stop the commit when `git check-ignore --no-index` reports any file under `.kiro/` as ignored
     - _Requirements: 16.2, 16.8, 16.16_
 
-- [ ] 4. Build the Watcher
-  - [ ] 4.1 Capture events, Meaningful_Input, and Active_Typing
+- [x] 4. Build the Watcher
+  - [x] 4.1 Capture events, Meaningful_Input, and Active_Typing
     - In `src/watcher/events.ts`, add capture-phase `window` listeners that read only `type`, `isTrusted`, and `target`, take the time from `Date.now()`, and ignore untrusted events and events on the Ghost_UI host
     - Classify Meaningful_Input, and report `typing: true` and `typing: false` around TYPING_WINDOW_MS after the latest editable `keydown`
     - _Requirements: 1.6, 3.4, 6.7_
 
-  - [ ] 4.2 Detect Form_Or_Dialog and Hesitation
+  - [x] 4.2 Detect Form_Or_Dialog and Hesitation
     - In `src/watcher/hesitation.ts`, detect visible forms with editable fields, open dialogs, and cookie banners (COOKIE_WORDS), re-checking at most once per animation frame
     - Record one Hesitation after `hesitationMs` without Meaningful_Input while a Form_Or_Dialog is open on a Visible_Page, and unit-test 1 ms before and at the threshold
     - _Requirements: 1.1_
 
-  - [ ] 4.3 Detect Rage_Click
+  - [x] 4.3 Detect Rage_Click
     - In `src/watcher/rage-click.ts`, chain presses on the same control with the event source chosen in task 2.2, and record one signal per chain once RAGE_CLICKS presses fall within RAGE_WINDOW_MS
     - Unit-test a chain of five presses that records one signal
     - _Requirements: 1.2_
 
-  - [ ] 4.4 Detect Repeated_Error
+  - [x] 4.4 Detect Repeated_Error
     - Add `isFilled()` in `src/watcher/fields.ts`, the only code that reads `value`, `checked`, `selectedIndex`, or `files`, returning only a boolean
     - In `src/watcher/repeated-error.ts`, collect Form_Errors ERROR_SETTLE_MS after each submit and after the next load, fingerprint each from its redacted text or field label, and record one signal per repeat through a fingerprint store interface
     - _Requirements: 1.3, 6.1_
 
-  - [ ] 4.5 Detect Abandoned_Form
+  - [x] 4.5 Detect Abandoned_Form
     - In `src/watcher/abandoned-form.ts`, start a form on its first trusted `input` or `change`, reset it on `submit`, count idle time only while the Page is a Visible_Page, and record at most one signal per form until its next Meaningful_Input
     - Unit-test idle time that stops while the Page is hidden
     - _Requirements: 1.4_
 
-  - [ ] 4.6 Send Struggle_Signals and Watcher state to the Interruption_Governor host
+  - [x] 4.6 Send Struggle_Signals and Watcher state to the Interruption_Governor host
     - In `src/watcher/index.ts`, give each signal its type, Page_Key, time, and SIGNAL_WEIGHTS weight, and record nothing while a Speech_Bubble is shown, including from timers that fall due then
     - Wire the Watcher into `src/content.ts` with `watch-event` messages, ask again at `retryAt`, and after a lost reply send the current typing, visibility, and Speech_Bubble state
     - In the service worker, keep `signals` per Page_Key in `chrome.storage.session`, pruned at SIGNAL_LIFETIME_MS, and each tab's hashed error fingerprints in its TabRecord
     - _Requirements: 1.3, 1.5, 1.9, 1.11, 3.4, 3.8, 6.7, 6.8_
 
-  - [ ] 4.7 Set up the MCP replay of recorded "stuck" sessions
+  - [x] 4.7 Set up the MCP replay of recorded "stuck" sessions
     - Add `.kiro/settings/mcp.json` for a browser MCP server, and `npm run dev:browser`, which starts Chromium with the dev build and a remote-debugging port
     - Add fixture pages in `tests/fixtures/` modelled on a government form, a shop checkout, and a cookie wall followed by a login, and session files in `tests/sessions/` with timed steps, key presses stored as counts, and the expected signals
     - Add `tests/e2e/sessions.spec.ts`, which replays each session at the minimum Hesitation_Time and Abandon_Time and compares the `signals` in `chrome.storage.session` with the file
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6, 16.9_
 
-- [ ] 5. Checkpoint - Governor and Watcher working, properties 1 to 4 passing (Nov 15 milestone)
+- [x] 5. Checkpoint - Governor and Watcher working, properties 1 to 4 passing (Nov 15 milestone)
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 6. Build the Page_Outline with redaction
-  - [ ] 6.1 Implement `classifyField()`
+- [x] 6. Build the Page_Outline with redaction
+  - [x] 6.1 Implement `classifyField()`
     - In `src/watcher/classify.ts`, mark a field `'sensitive'` from its type, SENSITIVE_AUTOCOMPLETE, or SENSITIVE_PATTERNS, and `'payment'` from PAYMENT_PATTERNS, matching the name, id, or label; sensitive wins, and a field keeps its kind for the Page's life
     - Unit-test fields found by only one attribute, and a show-password button that changes `type` to `text`
     - _Requirements: 6.1, 6.9_
 
-  - [ ] 6.2 Implement `buildOutline()`
+  - [x] 6.2 Implement `buildOutline()`
     - In `src/watcher/outline.ts`, walk the DOM once in page order, skipping hidden elements, the Ghost_UI host, `script`, `style`, `template`, and the text inside `textarea`, `select`, and `contenteditable` elements
     - Describe each field by selector, label, type, required state, `isFilled()`, kind, and error state; give every field, button, link, and dialog a selector that matches only that element; keep only link host names; run `redactNumbers()` on every string; cap the outline at OUTLINE_MAX_CHARS by cutting body text first
     - _Requirements: 2.2, 4.1, 6.2, 6.3, 6.11_
 
-  - [ ] 6.3 Write property test for Property 5: Redaction
+  - [x] 6.3 Trim and finish the property test for Property 5: Redaction
     - **Property 5: Redaction**
-    - **Validates: Requirements 6.1, 6.2, 6.4, 6.11, 8.7**
-    - Write `tests/property/property-05.test.ts` for `buildOutline()` and `redactNumbers()`; tasks 7.7, 7.8, and 15.5 add their model request builders to this file
+    - **Validates: Requirements 6.1, 6.2, 6.4, 6.11**
+    - Review the 35 KB `tests/property/property-05.test.ts` left by a stalled attempt and cut it to one file of about 200 lines over `buildOutline()` and `redactNumbers()`, with `{ numRuns: 20 }` for the jsdom page cases
+    - Run it and fix the test or the code if it fails
+    - Limits: read only the design.md sections named here ("Watcher", "Property 5: Redaction"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 6.1, 6.2, 6.4, 6.11_
 
-- [ ] 7. Build the Helper
-  - [ ] 7.1 Implement `checkPlainLanguage()`
+- [x] 7. Build the Helper
+  - [x] 7.1 Implement `checkPlainLanguage()`
     - In `src/shared/plain-language.ts`, split sentences (handling abbreviations such as "Mr." and quoted labels), count syllables, and pass text at Flesch-Kincaid grade PLAIN_GRADE_MAX or lower, scoring each quoted label, or a given domain, as one one-syllable word
     - Unit-test the grade boundary and the sentence counts
     - _Requirements: 4.3, 5.4_
 
-  - [ ] 7.2 Define the provider interface, answer schemas, prompts, and answer checks
+  - [x] 7.2 Define the provider interface, answer schemas, prompts, and answer checks
     - In `src/helper/`, add `ModelProvider`, the JSON schemas for SummaryAnswer and StepsAnswer, and the fixed instructions, with the outline passed as delimited JSON data
     - Check each answer against its schema, one Plain_Language sentence per field, and no Microsoft_Mark unless the outline's text holds it
     - _Requirements: 4.3, 4.4, 4.5, 4.9, 5.4, 6.4, 6.8, 15.6_
 
-  - [ ] 7.3 Implement the Local_Fallback provider
-    - In `src/helper/local-fallback.ts`, choose the main form, build `purpose`, `wants`, and `extra` from the word lists and field kinds, and build steps in the fixed order (dialog, error fields, empty required fields, submit button) with at most MAX_STEPS steps
-    - Keep the templates in `src/helper/text.ts`, and unit-test each template with long labels
-    - _Requirements: 4.3, 4.4, 4.5, 4.9, 5.4, 5.11, 7.11, 7.12_
+  - [x] 7.3 Build the Local_Fallback, selector grounding, and the step cursor, with Property 6
+    - In `src/helper/local-fallback.ts`, build the summary and up to MAX_STEPS steps in the fixed order (dialog, error fields, empty required fields, submit button), with templates in `src/helper/text.ts`
+    - In `src/helper/grounding.ts` and `src/ui/step-cursor.ts`, keep only steps whose selector is in the outline and matches exactly one element, re-checked just before each highlight
+    - Write `tests/property/property-06.test.ts` for **Property 6: Grounded steps**, at most about 200 lines, with `{ numRuns: 20 }`
+    - Limits: read only the design.md sections named here ("Local_Fallback", "Helper", "Property 6: Grounded steps"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 4.3, 4.4, 4.5, 5.4, 5.11, 5.12, 7.11, 7.12_
 
-  - [ ] 7.4 Write property test for Property 13: Local_Fallback output limits
-    - **Property 13: Local_Fallback output limits**
-    - **Validates: Requirements 4.3, 4.4, 4.5, 4.9, 5.4, 5.11**
-    - Write `tests/property/property-13.test.ts`
+  - [x] 7.4 Add the on-device provider and the provider chain
+    - Use `LanguageModel` when its status is "ready", run from an offscreen document by default (a quick check may show the service worker works), with the answer schema as `responseConstraint`
+    - Otherwise use the Local_Fallback; abort the model call before HELP_TIMEOUT_MS minus FALLBACK_RESERVE_MS so the Local_Fallback still answers in time
+    - No Cloud_Model and no Property 18; mock `LanguageModel` in unit tests
+    - Limits: read only the design.md sections named here ("Key Decisions" 1 and 2, "Helper"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 6.4, 7.8, 7.11, 7.14, 7.15_
 
-  - [ ] 7.5 Implement selector validation and the step cursor
-    - In `src/helper/grounding.ts`, keep only answer steps whose selector is an outline selector, take `fieldKind` from the outline, and treat an answer with no valid step as an error
-    - In `src/ui/step-cursor.ts`, keep in plan order only steps whose selector matches exactly one element (an invalid selector counts as no match), and re-check each step just before it is highlighted, skipping one that fails
-    - _Requirements: 5.11, 5.12_
+  - [x] 7.5 Wire help requests and Safety_Notes
+    - Build the Page_Outline when the User acts and send a `help-request` with a request id; drop late answers by request id and keep the HELP_TIMEOUT_MS limit
+    - Add SAFETY_NOTES to the summary for the first Sensitive_Field or Payment_Field, and to each step that has a `fieldKind`
+    - Limits: read only the design.md sections named here ("Helper", "Main flows"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 2.2, 4.1, 4.6, 4.8, 5.13, 6.5, 6.6, 6.10_
 
-  - [ ] 7.6 Write property test for Property 6: Grounded steps
-    - **Property 6: Grounded steps**
-    - **Validates: Requirements 5.11, 5.12**
-    - Write `tests/property/property-06.test.ts`
-
-  - [ ] 7.7 Implement the on-device provider and the On_Device_Status checks
-    - Map `LanguageModel.availability()` and the Chrome version to On_Device_Status, and store it as `onDeviceStatus` in `chrome.storage.session` after each check on startup, on install, on the first start after being turned on, and when a download starts or ends
-    - Run prompts where task 2.1 showed they work (the service worker, or an offscreen document with the `offscreen` permission and `model-run` messages), cloning a base session per request with the schema as `responseConstraint` and destroying the clone afterwards
-    - Add this request builder to `tests/property/property-05.test.ts`
-    - _Requirements: 6.4, 7.8, 7.11_
-
-  - [ ] 7.8 Implement the Gemini cloud provider
-    - In `src/helper/cloud.ts`, post to `generateContent` with CLOUD_MODEL_ID, the response schema, and the key in the `x-goog-api-key` header, aborting after CLOUD_TIMEOUT_MS; log only the module, the error name or status, and the request id
-    - Add a test-build flag that points the provider at a local stub, and a check that the release build holds no stub address
-    - Add this request builder to `tests/property/property-05.test.ts`
-    - _Requirements: 6.3, 6.4, 7.5, 7.7, 7.14_
-
-  - [ ] 7.9 Implement the provider chain and the Helper router
-    - In `src/helper/router.ts`, add `providerChain()` for both Model_Location choices, and a router that moves to the next provider after an error, an abort, or an answer that fails its checks
-    - Abort every call at the User's action time plus HELP_TIMEOUT_MS minus FALLBACK_RESERVE_MS, so the Local_Fallback still has time to answer
-    - _Requirements: 7.2, 7.3, 7.5, 7.11, 7.14, 7.15_
-
-  - [ ] 7.10 Write property test for Property 18: On_Device_Status mapping and model routing
-    - **Property 18: On_Device_Status mapping and model routing**
-    - **Validates: Requirements 7.2, 7.3, 7.5, 7.9, 7.11, 7.14, 7.15, 8.20**
-    - Write `tests/property/property-18.test.ts` for the status mapping, `providerChain()`, and the router; task 15.5 adds the Scam_Detector coordinator's model choice
-
-  - [ ] 7.11 Wire help requests, Share_Consent, and Safety_Notes
-    - Build the Page_Outline at the User's action and send a `help-request` with a request id and reason; in the service worker, record Share_Consent for the tab and Page_Key on accept, Summon, and continue-helping, and clear it on a new Page_Key or a tab close
-    - In the content script, keep the HELP_TIMEOUT_MS limit, drop late results by request id, and resend once after a lost reply
-    - Add SAFETY_NOTES to the summary for the first Sensitive_Field or Payment_Field and to each step that has a `fieldKind`
-    - _Requirements: 2.2, 4.1, 4.6, 4.8, 5.13, 6.5, 6.6, 6.10, 7.15_
-
-- [ ] 8. Build the Ghost_UI
-  - [ ] 8.1 Create the Ghost_Sprite_Source and the sprite generator
+- [x] 8. Build the Ghost_UI
+  - [x] 8.1 Create the Ghost_Sprite_Source and the sprite generator
     - Draw the original ghost-paperclip character in `tools/sprites/ghost-source.svg`, with Spooky_Styling only on the character and no flashing or shaking state
     - Add `npm run sprites`, which generates every Ghost animation state, including still frames for reduced motion, as inline SVG modules bundled into the content script, and a unit test that the committed states equal a fresh run
     - _Requirements: 2.9, 14.7, 14.9, 15.1, 15.2_
 
-  - [ ] 8.2 Add the sprite-regeneration Kiro hook
+  - [x] 8.2 Add the sprite-regeneration Kiro hook
     - Add a hook in `.kiro/hooks/` that runs `npm run sprites` when `tools/sprites/ghost-source.svg` is saved
     - _Requirements: 16.7_
 
-  - [ ] 8.3 Build the overlay host and its styles
+  - [x] 8.3 Build the overlay host and its styles
     - In `src/ui/overlay.ts`, append a `popover="manual"` host with a closed shadow root to `document.documentElement`, show it with `showPopover()`, re-attach it if the Page removes it, and when a modal dialog opens or closes or full screen starts or ends, move it into the newest one or back and show it again, as `spikes/dom/FINDINGS.md` describes
     - Use constructed stylesheets with `all: initial`, a `px` font size of BASE_FONT_PX × Text_Size / 100 with `em` inside, BUBBLE_FONT on an opaque background with colors of at least 4.5:1, `overflow-wrap: anywhere`, `pointer-events: none` except on the Ghost and the bubble, and no motion while reduced motion is on
     - _Requirements: 2.8, 8.19, 14.5, 14.6, 14.7, 14.9, 14.10_
 
-  - [ ] 8.4 Render the Speech_Bubble states
-    - In `src/ui/bubble.ts`, render each content `BubbleState` with `textContent` only, with the close button, the Next_Step_Button, and the stop button where design.md lists them, and the online-helper label while Model_Location is Cloud_Model
-    - Report every open and close of the Speech_Bubble in a `watch-event`, and keep the UI labels in `src/ui/text.ts`
-    - _Requirements: 1.11, 2.1, 3.9, 4.6, 7.6, 14.3_
+  - [x] 8.4 Build the Speech_Bubble, Unsolicited_Offers, and Summon
+    - In `src/ui/bubble.ts`, render each `BubbleState` with `textContent` only, labels in `src/ui/text.ts`, and report each open and close in a `watch-event`
+    - Show the offer on an allow decision without moving focus; accept sends the `help-request`; the dismiss button and Esc close it and report a Dismissal
+    - Summon from the toolbar button and the `summon-ghost` shortcut, even in Quiet_Mode; on a Restricted_Page, open a simple `restricted.html` popup with the 4.11 message
+    - Limits: read only the design.md sections named here ("Ghost_UI", "Messages between contexts"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 1.11, 2.1, 2.3, 2.4, 2.5, 3.6, 3.10, 4.2, 4.11, 14.8_
 
-  - [ ] 8.5 Show, accept, and dismiss Unsolicited_Offers
-    - Show the offer on an allow decision without moving keyboard focus; accepting switches to the waiting message and sends the `help-request`; the dismiss button and Esc close the offer within 1 second and report a Dismissal
-    - Add the capture-phase Esc listener at `document_start`, which never calls `preventDefault()` or `stopPropagation()`, and close the offer on a move to a different Page_Key, including Navigation API URL changes
-    - _Requirements: 2.1, 2.3, 2.4, 2.5, 2.9, 2.10, 3.10_
+  - [x] 8.5 Build the page explanation, Show_Me_Mode, and the Spotlight
+    - Show the waiting message, then the Page_Summary with its Safety_Note and the Next_Step_Button, or the could-not-read notice with try-again
+    - Walk the steps one at a time, moving on at Step_Completion or the Next_Step_Button, and end with the 5.8 message, the stop button, or Esc
+    - Draw the Spotlight with `pointer-events: none`, scroll the Target_Element into view, and place the Ghost so it covers no part of the Target_Element
+    - Limits: read only the design.md sections named here ("Ghost_UI"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 4.1, 4.6, 4.7, 4.10, 5.1, 5.2, 5.3, 5.6, 5.8, 5.12, 5.17, 6.6_
 
-  - [ ] 8.6 Add the Summon paths and the Restricted_Page message
-    - In the service worker, turn the toolbar button and the `summon-ghost` command into a `summon` message that names its source, set `resetAt` only when the content script handles the press as a Summon (not for a 14.8 focus-only press), and inject the content script into open tabs on install or turn-on, and into a tab where a Summon found none
-    - In the content script, start the page explanation even in Quiet_Mode; the shortcut moves focus into the bubble, a shortcut press while an offer is shown only focuses the offer, and a toolbar Summon replaces a shown offer
-    - When a Summon cannot reach a content script because injection is refused or the resent `summon` message still fails, after a toolbar click and a shortcut press alike, call `chrome.action.setPopup({ tabId, popup: 'restricted.html' })` and then `chrome.action.openPopup()`; whether it resolves or throws, clear that tab's popup with `setPopup({ tabId, popup: '' })` so a later click on a normal Page still Summons; if it throws, open `chrome.windows.create({ type: 'popup', url: 'restricted.html' })` instead; never load the message in the restricted tab
-    - Add `src/popup/restricted.html` as a Vite entry with the 4.11 message in Plain_Language and an OK button that closes it, using the Ghost_UI text styles and colors at the saved Text_Size, with its text in `src/popup/text.ts` so the task 8.13 checks scan it for Microsoft_Marks; the task 11.1 axe scan covers it
-    - Add an example test that a refused injection opens the popup and then clears the tab's popup, that a throwing `openPopup()` opens a window instead and still clears the tab's popup, and that no code calls `chrome.tabs.update` on the restricted tab
-    - _Requirements: 3.6, 4.1, 4.2, 4.11, 5.16, 14.8, 14.11_
+  - [x] 8.6 Add focus return, the live region, and Voice_Output
+    - Save where focus came from when it enters the overlay and return it there when the bubble closes
+    - Write each new message into a `role="status"` region, ending offer announcements with the Summon shortcut
+    - Read shown text aloud with `speechSynthesis` using only voices whose `localService` is `true`; cancel before new text and stop on close or when the setting turns off
+    - Limits: read only the design.md sections named here ("Ghost_UI", "Voice_Output"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 12.1, 12.2, 12.4, 12.5, 14.2, 14.3, 14.4, 14.12_
 
-  - [ ] 8.7 Show the page explanation
-    - Show the waiting message within 1 second of the User's action, then the Page_Summary with its Safety_Note and the Next_Step_Button, or the could-not-read notice with a try-again button after a failure or HELP_TIMEOUT_MS
-    - The close button and Esc close the bubble and drop any later result for that action; try-again sends a new request id with a fresh Page_Outline
-    - _Requirements: 4.1, 4.6, 4.7, 4.8, 4.10, 6.5_
+  - [x] 8.7 Add the Built_In_Text checks and Property 7
+    - Add `tests/unit/built-in-text.test.ts`, which scans the manifest, `src/shared/constants.ts`, and every `text.ts` for exclamation marks, all-capital words, and Microsoft_Marks, and checks fixed sentences with `checkPlainLanguage()`
+    - Remove CLOUD_CONSENT_TEXT from `src/shared/constants.ts`, since there is no Cloud_Model now, or fix it so it passes
+    - Write `tests/property/property-07.test.ts` for **Property 7: No actions**, at most about 200 lines, with `{ numRuns: 20 }`
+    - Limits: read only the design.md sections named here ("Property 7: No actions", "Example and unit tests"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 2.9, 4.3, 5.15, 5.16, 8.11, 15.3, 15.5_
 
-  - [ ] 8.8 Build Show_Me_Mode
-    - From the Next_Step_Button outside Show_Me_Mode, show the waiting message, request the steps, and start at the first step from the step cursor, or show the 5.13 message
-    - Detect Step_Completion (a trusted `change` or `focusout` after `isFilled()` turns true, or a trusted `click` on a control), move to the next step within 1 second on completion or on the Next_Step_Button, count a Target_Element that vanishes as a skip, and end with the 5.8 message, the stop button, or Esc
-    - Show each instruction with its Safety_Note, and first scroll a Target_Element that is not fully in view to the center
-    - _Requirements: 5.1, 5.3, 5.6, 5.7, 5.8, 5.9, 5.10, 5.12, 5.13, 5.19, 6.6_
+- [x] 9. Build the Caregiver_Panel
+  - [x] 9.1 Build the settings page with `validateSetting()`
+    - Add `validateSetting()` in `src/shared/settings.ts` for Offer_Budget, Hesitation_Time, Quiet_Mode, Voice_Output, Text_Size, and the Caregiver's name, email address, and phone number
+    - In `src/panel/`, build one "Kindly Ghost settings" page with a labelled control per setting, saving accepted values and showing a rejected value's message next to its control
+    - Push `settings-changed` to open tabs, which apply Quiet_Mode, Voice_Output, Text_Size, and new times
+    - Limits: read only the design.md sections named here ("Caregiver_Panel", "Tunable values"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 3.3, 3.14, 13.1, 13.4, 13.5, 13.6_
 
-  - [ ] 8.9 Build the Spotlight and the placement rules
-    - Draw the Spotlight as a fixed box with `pointer-events: none` and a wide `box-shadow`, recompute it in one animation frame after scrolls, resizes, and `ResizeObserver` changes, and remove it within 1 second when Show_Me_Mode ends
-    - Place the Ghost and the bubble at the first position that covers no part of the Target_Element, and cap the bubble so that the Ghost and the bubble cover at most MAX_COVER_FRACTION of the viewport, scrolling inside
-    - _Requirements: 2.8, 5.2, 5.5, 5.17, 5.18, 8.12, 14.6_
+- [x] 10. Check accessibility
+  - [x] 10.1 Add the axe scan, its Kiro hook, and a keyboard-only check
+    - In `tests/e2e/axe.spec.ts`, scan the bubble states and the Caregiver_Panel with `@axe-core/playwright` and the WCAG 2.2 A and AA tags (test build with an open shadow root), and fix what it finds; add `npm run test:axe`
+    - Add a hook in `.kiro/hooks/` that runs `npm run test:axe` when a file under `src/ui/` changes
+    - In `tests/e2e/keyboard.spec.ts`, go through the offer, the summary, and Show_Me_Mode with the keyboard only
+    - Limits: read only the design.md sections named here ("Accessibility checks", "Kiro hooks"); add a few focused unit tests, no new Playwright tests unless this task names them (this task names the two above); keep each test file short.
+    - _Requirements: 14.1, 14.2, 14.5, 14.6, 16.6, 16.12_
 
-  - [ ] 8.10 Ask to continue helping on a new Page
-    - Keep the `guiding` flag in the tab's TabRecord while Show_Me_Mode or the 5.8 message is shown, end Show_Me_Mode on a new Page_Key, and open `continue-helping` on the new Page with one button that starts the page explanation
-    - _Requirements: 5.14, 7.15_
+- [x] 11. Build the scam safety nets
+  - [x] 11.1 Build the lookalike-site check and the Scam_Warning card, with Property 8
+    - Add a small Brand_List in `src/scam/brands.ts`, a small hand-written confusables map, and simple suffix handling in `src/scam/lookalike.ts` (no generated snapshots, no top-sites script)
+    - Show the Scam_Warning card at page load, in Calm_Style with likelihood wording, a dismiss button, and no focus move
+    - Write `tests/property/property-08.test.ts` for **Property 8: No false alarm on real brands**, at most about 200 lines
+    - Limits: read only the design.md sections named here ("Scam_Detector", "Brand_List", "Property 8: No false alarm on real brands"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 8.1, 8.2, 8.5, 8.9, 8.10, 8.11, 8.12_
 
-  - [ ] 8.11 Add focus handling and screen-reader announcements
-    - Save the `focusin` event's `relatedTarget` when focus enters the overlay, and return focus there when a bubble that holds focus closes
-    - Add the `role="status"` region from the start, write each new message into it, and end each offer announcement with "Press <shortcut> to reach it." using `summonShortcut`
-    - _Requirements: 3.10, 14.2, 14.3, 14.4, 14.12, 14.13_
+  - [x] 11.2 Detect tech-support scams with fixed pattern rules
+    - Score a few fixed signals (TECH_SUPPORT_PHRASES, a phone number nearby, full screen, a countdown) and show the tech-support warning at SCAM_CLEAR_SCORE
+    - Warnings show even in Quiet_Mode; unit-test the score edges
+    - Limits: read only the design.md sections named here ("Scam_Detector"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 8.3, 8.4, 8.16_
 
-  - [ ] 8.12 Build the Voice_Output Speaker
-    - In `src/ui/speaker.ts`, speak only with Local_Voices (`speechSynthesis` voices whose `localService` is `true`, or `chrome.tts` voices whose `remote` is `false`), English first, re-read the list on `voiceschanged`, and use `speechSynthesis` or `chrome.tts` (with the `tts` permission) as task 2.1 chose
-    - Cancel before each new text, read the shown text from the `BubbleState` without labels, show the stop-speaking button while speaking, stop on close, on `pagehide`, on a hidden Page, or when the setting turns off, and read deferred text once the Page is a Visible_Page
-    - _Requirements: 12.1, 12.2, 12.4, 12.5, 12.6, 12.7, 12.11, 12.12_
+- [x] 12. Build "Ask someone I trust"
+  - [x] 12.1 Build the Caregiver_Message, send links, Copy, and the preview, with Property 9
+    - In `src/ui/caregiver-message.ts`, build the message from the domain, field kinds (never values), and the shown Scam_Warning, ending with "Is it OK to go on?"
+    - Add `mailto:` and `sms:` links, Copy with `navigator.clipboard.writeText()`, and the Message_Preview from the warning card and Summon bubbles, with the missing-contact message
+    - Write `tests/property/property-09.test.ts` for **Property 9: Caregiver summaries are redacted**, at most about 200 lines, with `{ numRuns: 20 }`
+    - Limits: read only the design.md sections named here ("Key Decisions" 5, "Ask someone I trust", "Property 9: Caregiver summaries are redacted"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.11_
 
-  - [ ] 8.13 Add the Built_In_Text checks
-    - Add `tests/unit/built-in-text.test.ts`, which scans the manifest, `src/shared/constants.ts`, and every `text.ts` for exclamation marks, all-capital words other than Brand_List names and OK, ID, and PIN, and every Microsoft_Mark, and checks the fixed sentences with `checkPlainLanguage()`
-    - _Requirements: 2.9, 4.3, 8.11, 15.3, 15.5_
+- [x] 13. Test the demo flows end to end
+  - [x] 13.1 Write one Playwright file for the demo flows
+    - In `tests/e2e/demo-flows.spec.ts`, on local fixture pages, cover the government form (offer, summary, Show_Me_Mode), the shop checkout Safety_Notes, and the cookie wall and login
+    - Add a lookalike page mapped with `--host-resolver-rules` and a fake tech-support page in `tests/scam-pages/`, check each warning and the Ask_Someone_Button preview, and check no warning on a real brand host
+    - No live sites and no timing tests
+    - Limits: read only the design.md sections named here ("End-to-end tests"); add a few focused unit tests, no new Playwright tests unless this task names them (this task names the one file above); keep each test file short.
+    - _Requirements: 1.1, 2.1, 4.5, 5.1, 6.6, 8.1, 8.2, 8.3, 9.2, 16.10, 16.11_
 
-  - [ ] 8.14 Write property test for Property 7: No actions
-    - **Property 7: No actions**
-    - **Validates: Requirements 5.15, 5.16**
-    - Write `tests/property/property-07.test.ts` over the Watcher and the Ghost_UI; task 17.4 adds the Message_Preview choices
+- [x] 14. Prepare the delivery materials
+  - [x] 14.1 Write the README and the Kiro write-up, and run the release check
+    - Write `README.md` and `docs/kiro-writeup.md` (specs, steering, hooks, property tests, MCP), with "Kindly Ghost" as the only name and no Microsoft_Mark, plus `tests/unit/project-story.test.ts` to check both
+    - Check the release build for a closed shadow root and no microphone permission
+    - Limits: read only the design.md sections named here ("Release checklist", "Development Tooling"); add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+    - _Requirements: 12.8, 15.4, 15.7, 16.13_
 
-  - [ ] 8.15 Write the end-to-end test of the help flow on one site
-    - In `tests/e2e/help-flow.spec.ts`, on the government form fixture, hesitate until the offer shows, accept it, check the Page_Summary, and follow Show_Me_Mode through every step to the 5.8 message, with the Local_Fallback answering in Chromium
-    - _Requirements: 1.1, 1.9, 2.1, 2.5, 4.6, 5.1, 5.6, 5.8_
-
-- [ ] 9. Checkpoint - Helper and Ghost_UI working end to end on one site (Nov 22 milestone)
+- [x] 15. Final checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 10. Build the Caregiver_Panel
-  - [ ] 10.1 Implement `validateSetting()`
-    - In `src/shared/settings.ts`, trim text input and accept exactly the values in Requirement 13 criterion 6, returning a message that names the setting and its allowed range or format
-    - _Requirements: 3.3, 13.5, 13.6_
+- [x] 16. Follow-up fixes from manual testing
+  - [x] 16.1 Warn about lookalike addresses on pages that don't load
+    - In the service worker, when a top-frame navigation goes to a host where `lookalikeBrand()` (`src/scam/lookalike.ts`) finds a brand and no content script answers the existing `ping` (for example, Chrome's "This site can't be reached" page), show the Scam_Warning in the Restricted_Page popup (`setPopup` + `openPopup()`, falling back to a small window, then clearing the popup), once per tab and host
+    - Use no new permission: `chrome.tabs.onUpdated` with the URL from the `<all_urls>` host permission
+    - Put the text in `src/popup/text.ts`; it names the brand, uses likelihood wording, and says to check the spelling or type the real address yourself
+    - The Ghost never navigates the tab
+    - _Requirements: 8.1, 8.9, 8.10, 8.11, 5.16_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ] 10.2 Write property test for Property 17: Settings validation keeps the old value
-    - **Property 17: Settings validation keeps the old value**
-    - **Validates: Requirements 3.3, 7.2, 13.5, 13.6, 13.7**
-    - Write `tests/property/property-17.test.ts`
-
-  - [ ] 10.3 Build the panel page and its setting controls
-    - In `src/panel/`, build the "Kindly Ghost settings" page with each setting's current value and a native labelled control in the design's sections, a text-size sample, and an API key field that shows only whether a key is saved
-    - Save each accepted change with one `chrome.storage.local.set`, show a rejected value's message next to its control with `aria-describedby` and `aria-invalid="true"`, and show the voice-unavailable message when the task 8.12 voice filter finds no Local_Voice
-    - _Requirements: 7.7, 12.3, 13.1, 13.5, 14.2, 14.3_
-
-  - [ ] 10.4 Apply changed settings in every tab
-    - In the service worker's `chrome.storage.onChanged` listener, push `settings-changed` without the API key or contacts to every tab, ignoring tabs without the content script, and re-run `decide()` for each Visible_Page tab
-    - In the content script, apply the change within 2 seconds: Quiet_Mode turning on closes a shown Unsolicited_Offer, Voice_Output turning off stops speech, new times restart the Watcher's timers, and Text_Size and the online-helper label update
-    - _Requirements: 3.14, 13.4_
-
-  - [ ] 10.5 Build the AI location section and the model download
-    - Show two radio buttons with the 7.1 labels, and an On_Device_Status line refreshed within 2 seconds when the panel opens and after each download event
-    - Show the download button only for "needs a download", calling `LanguageModel.create()` with a `downloadprogress` monitor from its click handler; show the did-not-finish message when `create()` rejects or the status drops back from "downloading", and the 7.13 text for "cannot run"
-    - _Requirements: 7.1, 7.8, 7.9, 7.10, 7.13, 7.17_
-
-  - [ ] 10.6 Add the Cloud_Model confirmation dialog
-    - Choosing Cloud_Model opens a modal `<dialog>` with CLOUD_CONSENT_TEXT; Confirm saves Cloud_Model only with a valid saved or entered key, and otherwise keeps On_Device_Model and asks for the key; Cancel and Esc keep On_Device_Model
-    - _Requirements: 7.4, 7.16_
-
-- [ ] 11. Check the accessibility of the Ghost_UI and the Caregiver_Panel
-  - [ ] 11.1 Build the axe scan
-    - Add a test build that opens the Ghost_UI's shadow root, and a check that the release build's host has a `null` `shadowRoot`
-    - In `tests/e2e/axe.spec.ts`, scan every `BubbleState`, the Spotlight, every Caregiver_Panel section, and the `restricted.html` popup page with `@axe-core/playwright` and the WCAG 2.2 A and AA tags, at Text_Size 100% and 200%, with reduced motion on, and on a host Page fixture with hostile styles; fix every violation found
-    - Add the `test:axe` npm script
-    - _Requirements: 14.1, 14.5, 14.6, 14.7, 14.10, 16.12_
-
-  - [ ] 11.2 Add the Ghost_UI axe-scan Kiro hook
-    - Add a hook in `.kiro/hooks/` that runs `npm run test:axe` when a file under `src/ui/` is saved, created, or deleted
-    - _Requirements: 16.6_
-
-  - [ ] 11.3 Write the keyboard-only end-to-end test
-    - In `tests/e2e/keyboard.spec.ts`, go through the offer, the Page_Summary, Show_Me_Mode, and the Caregiver_Panel using only Tab, Shift+Tab, Enter, Space, Esc, and the Summon shortcut, checking the focus order, the absence of focus traps, focus return on close, and the live-region text
-    - _Requirements: 14.2, 14.4, 14.8, 14.11, 14.12, 14.13, 16.12_
-
-- [ ] 12. Test the three real-world flows end to end
-  - [ ] 12.1 Write the government form flow test
-    - In `tests/e2e/flows/government-form.spec.ts`, play a User who gets stuck, accepts the Unsolicited_Offer, fixes a repeated Form_Error, and follows Show_Me_Mode, stopping before any real submission
-    - _Requirements: 1.1, 1.3, 2.5, 4.5, 5.6, 16.10_
-
-  - [ ] 12.2 Write the online shop checkout flow test
-    - In `tests/e2e/flows/checkout.spec.ts`, follow the checkout to the payment step, check the Safety_Notes for card fields and Payment_Fields, and stop before paying; if hosted card boxes in iframes hide fields, add frame Watchers that report field descriptions only
-    - _Requirements: 4.5, 6.5, 6.6, 16.10_
-
-  - [ ] 12.3 Write the cookie wall and login flow test
-    - In `tests/e2e/flows/cookie-login.spec.ts`, check that the first step targets the cookie banner's decline button and that the password field gets a Safety_Note, then stop before signing in
-    - Add a `LIVE=1` option to the three flow tests that runs them once against the live sites
-    - _Requirements: 4.5, 5.1, 6.6, 16.10_
-
-  - [ ] 12.4 Write the time-limit and Cloud_Model fallback tests
-    - In `tests/e2e/timing.spec.ts`, measure the time limits that properties skip, such as 1.9, 2.3, 4.7, 5.6, 5.7, 5.18, and 13.4, and run the Cloud_Model stub answering, failing, and staying silent past CLOUD_TIMEOUT_MS
-    - _Requirements: 1.9, 2.3, 4.7, 5.6, 5.7, 5.18, 7.14, 13.4_
-
-- [ ] 13. Checkpoint - settings, accessibility pass, and the three demo flows (Nov 29 milestone)
-  - Ensure all tests pass, ask the user if questions arise.
-
-- [ ] 14. Build the lookalike-site check
-  - [ ] 14.1 Generate the PUBLIC_SUFFIXES and CONFUSABLES snapshots
-    - Add a script in `tools/` that writes trimmed snapshots of the Public Suffix List (the ICANN section plus free-hosting entries such as github.io) and of the Unicode confusables for Latin letters and digits into `src/scam/data/`, and copies their MPL 2.0 and Unicode License notices into the package
-    - _Requirements: 8.1, 8.5_
-
-  - [ ] 14.2 Add the Brand_List
-    - Write `src/scam/brands.ts` with the design's brands and real registrable domains, and unit-test that each domain is registrable, lowercase, and listed once
-    - _Requirements: 8.1, 8.2, 8.5, 8.11_
-
-  - [ ] 14.3 Implement `skeleton()` and `lookalikeBrand()`
-    - In `src/scam/lookalike.ts`, check Real_Brand_Domains and LOOKALIKE_ALLOW first, skip IP addresses and single-label hosts, then apply the three match rules to skeletons in Brand_List order, using only the host name and no network request
+  - [x] 16.2 Complete the look-alike character map
+    - Extend CONFUSABLES in `src/scam/lookalike.ts` with every lowercase Cyrillic and Greek letter that Unicode's confusables data (UTS #39 `confusables.txt`) maps to a single Latin letter or digit, including Cyrillic "м" (U+043C) to "m"; cite the source in a comment
+    - Unit-test "amazon.com" with each of its letters swapped for each look-alike in turn
+    - Check that Property 8 still passes
     - _Requirements: 8.1, 8.2, 8.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ] 14.4 Write property test for Property 8: No false alarm on real brands
-    - **Property 8: No false alarm on real brands**
-    - **Validates: Requirements 8.1, 8.2**
-    - Write `tests/property/property-08.test.ts`
-
-  - [ ] 14.5 Generate LOOKALIKE_ALLOW from a top-sites list
-    - Add a script in `tools/` that runs `lookalikeBrand()` over a top-sites list, writes the reviewed real sites that it flags to `src/scam/data/lookalike-allow.ts`, and reports Brand_List gaps such as missing country sites
-    - _Requirements: 8.2_
-
-- [ ] 15. Show Scam_Warnings and detect tech-support scams
-  - [ ] 15.1 Show Scam_Warning cards in the Ghost_UI
-    - Add the warning region above the content region, with one card per Scam_Warning, newest first, each with a dismiss button; show cards without moving focus, in Calm_Style, and in front of full-screen content, and keep them until they are closed or the tab moves to a new Page_Key
-    - Run the lookalike-site check at `document_start` and show its warning as soon as the host can attach, at the latest at `DOMContentLoaded`; announce cards in a `role="alert"` region with the shortcut, and let a shortcut press focus the newest card
-    - Read each new card's text aloud with the task 8.12 Speaker; a bubble that holds only warning cards still shows the stop-speaking button while speaking and the online-helper label while Model_Location is Cloud_Model
-    - Add the warning card to the axe scan and the keyboard-only test
-    - _Requirements: 7.6, 8.1, 8.11, 8.12, 8.13, 8.14, 8.16, 8.18, 8.19, 12.1, 12.4, 14.4, 14.8_
-
-  - [ ] 15.2 Write property test for Property 14: Scam_Warning wording
-    - **Property 14: Scam_Warning wording**
-    - **Validates: Requirements 4.12, 8.9, 8.10, 8.11**
-    - Write `tests/property/property-14.test.ts` over WARNING_TEXT, ADVICE_SENTENCE, and every Stretch_Warning module that the task 15.4 registry bundles
-
-  - [ ] 15.3 Add the Scam_Warning hold-back
-    - On a close, send a `warning-event`; in the service worker, save `closedWarnings` in `chrome.storage.local`, relay the close to the other tabs, prune old entries, and return the types closed within WARNING_HOLDBACK_MS in each `page-start` reply
-    - Add `canShow()` with the Interruption_Governor's clock rule, and unit-test 1 ms before and at WARNING_HOLDBACK_MS
-    - _Requirements: 8.15_
-
-  - [ ] 15.4 Detect Tech_Support_Scam_Patterns
-    - Add the `ScamRule` registry, which re-runs each rule on its events and bundles only the `src/scam/stretch/` modules that a build-time flag names, none by default, so a new module needs no edit to a shared list
-    - Collect the facts at most once per SCAM_RECHECK_MS (TECH_SUPPORT_PHRASES, PHONE_PATTERN in the same dialog or in view, full screen on an element that is not a `video`, a countdown, and a `beforeunload` trap reported by a MAIN-world content script as a `CustomEvent` with no data), and show the tech-support warning at SCAM_CLEAR_SCORE within 2 seconds
-    - Unit-test the score band edges at 2, 3, 5, and 6 points, and warnings shown while Quiet_Mode is on
-    - _Requirements: 3.7, 8.3, 8.4, 8.6, 8.16_
-
-  - [ ] 15.5 Decide Ambiguous_Cases with the `scam-check` coordinator
-    - Send at most one `scam-check` per warning type per Page load, with the Page_Outline; in the service worker, add the verdict schema and ask the Cloud_Model only for Cloud_Model with Share_Consent, otherwise the On_Device_Model when it is "ready", and otherwise answer "no answer" at once
-    - In the content script, wait AMBIGUOUS_TIMEOUT_MS, show the warning on confirm and none on reject, decide with AMBIGUOUS_FALLBACK_SCORE when there is no answer, and ignore late verdicts
-    - Add the verdict request builder to `property-05.test.ts` and the coordinator's model choice to `property-18.test.ts`
-    - _Requirements: 6.4, 7.5, 8.6, 8.7, 8.8, 8.17, 8.20_
-
-  - [ ] 15.6 Apply shown Scam_Warnings to the Helper
-    - Send `shownWarning` in each `help-request` after a lookalike-site or tech-support warning on the Page, and replace `wants` with ADVICE_SENTENCE, without `extra`
-    - Show ADVICE_SENTENCE in place of Show_Me_Mode on the Next_Step_Button, and end Show_Me_Mode when such a warning appears
-    - _Requirements: 4.12, 5.20, 5.21_
-
-- [ ] 16. Build the Warning_History
-  - [ ] 16.1 Record Warning_History entries
-    - When a Scam_Warning shows, send a `warning-event` with a random `id`, the time, `location.hostname`, the type, and the shown text; in the service worker, add it with `appendEntry()` through one promise queue, ignoring ids already in the list and dropping the oldest entries past WARNING_HISTORY_MAX
-    - _Requirements: 10.1, 10.2, 10.4, 10.5_
-
-  - [ ] 16.2 Write property test for Property 16: Warning_History stores only the host name
-    - **Property 16: Warning_History stores only the host name**
-    - **Validates: Requirements 10.1, 10.4, 10.5**
-    - Write `tests/property/property-16.test.ts`
-
-  - [ ] 16.3 Show the Warning_History in the Caregiver_Panel
-    - List the entries newest first, each with `Intl.DateTimeFormat` to the minute, the domain as plain text, WARNING_TYPE_LABELS, and the text, or show the empty message; add the view to the axe scan
-    - _Requirements: 10.3, 10.6, 10.7_
-
-- [ ] 17. Build "Ask someone I trust"
-  - [ ] 17.1 Build the Caregiver_Message
-    - In `src/ui/caregiver-message.ts`, build the `MessageInput` from a fresh Page_Outline's domain, `kindWord()` for each editable field (the `classifyField()` groups, never a value), and the card's Scam_Warning if there is one
-    - Write `caregiverMessage()` with the three sentences from design.md, CONCERN_SENTENCE as a likelihood, and "Is it OK to go on?" at the end
-    - _Requirements: 9.8, 9.9, 9.10, 9.11, 9.14_
-
-  - [ ] 17.2 Write property test for Property 15: Caregiver_Message limits and domain only
-    - **Property 15: Caregiver_Message limits and domain only**
-    - **Validates: Requirements 9.8, 9.9, 9.10, 9.11, 9.14**
-    - Write `tests/property/property-15.test.ts`
-
-  - [ ] 17.3 Build the send links and Copy
-    - Add `mailtoUrl()` with EMAIL_SUBJECT and `%20`-encoded text (RFC 6068), and `smsUrl()` with the phone number's digits and leading "+" (RFC 5724), used as real `<a href>` links
-    - Copy with `navigator.clipboard.writeText()`, fall back to `execCommand('copy')` on a hidden `textarea` in the shadow root, and report whether either worked
-    - _Requirements: 9.3, 9.4, 9.5, 9.6, 9.12, 9.15_
-
-  - [ ] 17.4 Build the Message_Preview and the Ask_Someone_Button
-    - Show the Ask_Someone_Button on each warning card and in Summon bubbles; on activation, get the contacts with a `contacts` message and show the whole message, Copy, and one link per saved contact detail, labelled with the Caregiver's name
-    - Show the missing-contact message, the copy confirmation or the copy-failed message, and after a send choice keep the preview open with the press-Send note
-    - Add the Message_Preview choices to `property-07.test.ts`, and the preview to the axe scan and the keyboard-only test
-    - _Requirements: 9.1, 9.2, 9.5, 9.6, 9.7, 9.13, 9.15_
-
-  - [ ] 17.5 Write property test for Property 9: Caregiver summaries are redacted
-    - **Property 9: Caregiver summaries are redacted**
-    - **Validates: Requirements 9.3, 9.4, 9.5, 9.8**
-    - Write `tests/property/property-09.test.ts`
-
-- [ ] 18. Test the scam safety nets on hosted scam pages
-  - [ ] 18.1 Build the hosted scam pages and the local test server
-    - Add a fake tech-support page (virus alert, phone number, countdown, full screen, and a `beforeunload` trap) and a phishing login page in `tests/scam-pages/`, served by a local server and never published
-    - Map lookalike hosts such as `paypa1.com`, and one real brand host, to that server with `--host-resolver-rules`
+  - [x] 16.3 Serve the scam pages in the dev browser
+    - Make `npm run dev:browser` (`tools/dev-browser.ts`) map `paypa1.com` and a fake tech-support host to the local server with `--host-resolver-rules`
+    - Serve `tests/scam-pages/` and print their addresses
     - _Requirements: 16.11_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ] 18.2 Write the scam safety net end-to-end tests
-    - In `tests/e2e/scam.spec.ts`, check the lookalike-site warning within 1 second of `DOMContentLoaded`, the tech-support warning within 2 seconds, zero warnings on the real brand host, one Warning_History entry per warning, and the Ask_Someone_Button preview
-    - _Requirements: 8.1, 8.2, 8.3, 9.1, 9.2, 10.1, 16.11_
+  - [x] 16.4 Make one Hesitation enough for an Unsolicited_Offer
+    - Change the Hesitation weight in SIGNAL_WEIGHTS (`src/shared/constants.ts`) from 1 to 2, so one Hesitation crosses CONFIDENCE_THRESHOLD
+    - Update the design.md "Tunable values" row and the sentences that say one Hesitation alone stays at or below the threshold, plus any tests that assume it
+    - Run `npm run test:governor` and the session replay test
+    - _Requirements: 1.1, 1.5, 1.7, 1.8_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-- [ ] 19. Add the optional stretch features
-  - [ ]* 19.1 Add the insecure-page Stretch_Warning
-    - In `src/scam/stretch/insecure-page.ts`, export a `ScamRule`, with its WARNING_TEXT and WARNING_TYPE_LABELS entries, that fires for an editable Sensitive_Field on an `http:` Page
-    - _Requirements: 11.1, 11.9, 11.10_
+- [x] 17. Strengthen the lookalike-site check
+  - [x] 17.1 Catch brand names used as subdomains
+    - In `lookalikeBrand()` (`src/scam/lookalike.ts`), also warn when a label before the registrable domain has a brand's skeleton, or a brand domain appears before an unrelated registrable domain, such as `paypal.com.secure-login.net`, `amazon.account-verify.xyz`, and `www-paypal-com.example.net`
+    - Keep real brand subdomains unflagged, and keep Property 8 passing
+    - Update the design.md "Scam_Detector" section briefly to match
+    - _Requirements: 8.1, 8.2, 8.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ]* 19.2 Add the scam-payment Stretch_Warning
-    - In `src/scam/stretch/scam-payment.ts`, detect requests to pay with gift cards, cryptocurrency, or a transfer to an individual, and name the payment method in the warning
-    - _Requirements: 11.2, 11.9, 11.10_
+  - [x] 17.2 Allow more typos with few false alarms
+    - Allow one edit for brand labels shorter than LOOKALIKE_MIN_LABEL (such as `appel.com`) and two edits for long labels, unless the label is a common real site or word; check this against a short built-in list of common real sites, and against task 17.5's top-sites run
+    - Unit-test the new catches and the near-miss real sites that must stay quiet
+    - Update the design.md "Scam_Detector" section briefly to match
+    - _Requirements: 8.1, 8.2, 8.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ]* 19.3 Add the unexpected-download Stretch_Warning
-    - Add `downloads` under `optional_permissions`, a Caregiver_Panel button that requests it, and a service worker relay that only reads `chrome.downloads` events
-    - In `src/scam/stretch/unexpected-download.ts`, define the Unexpected_Download rules and ask whether the User meant to download the file
-    - _Requirements: 11.6, 11.9, 11.10, 11.11_
+  - [x] 17.3 Warn on login pages that use a brand's name on another address
+    - In the content script, when the `<title>` or the main heading names a Brand_List brand as a whole word, the Page has a visible password field, and the host is neither that brand's nor trusted, show a Scam_Warning in likelihood wording, such as "This page uses the PayPal name, but the address might not be PayPal's. Close it and type the address yourself."
+    - Unit-test false alarms that must stay quiet: a shop checkout with a "Pay with PayPal" button, a news article about Amazon with a site login, and the brand's own site
+    - Update the design.md "Scam_Detector" section briefly to match
+    - _Requirements: 8.1, 8.9, 8.10, 8.11_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ]* 19.4 Add the remote-access Stretch_Warning
-    - In `src/scam/stretch/remote-access.ts`, define the Remote_Access_Software list (at least AnyDesk and TeamViewer), detect install requests and installer downloads through the relay from task 19.3, and include "Only do this if you called them first."
-    - _Requirements: 11.3, 11.9, 11.10, 11.11_
+  - [x] 17.4 Let the Caregiver add trusted websites
+    - Add a "Trusted websites" list to the settings page (`src/panel/`), saved in `chrome.storage.local`, with `validateSetting()` checks (a host name, with no path and no scheme); a trusted host and its subdomains get no lookalike or brand-name warning, on loaded pages and on pages that don't load
+    - Add no "trust this site" button to the warning card, because scammers coach people to press buttons
+    - Update the design.md "Scam_Detector" section briefly to match
+    - _Requirements: 8.2, 13.1, 13.5, 13.6_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ]* 19.5 Add the one-time-code Stretch_Warning
-    - In `src/scam/stretch/one-time-code.ts`, define when a Login_Flow ends, and show "Your bank will never ask you for this code." when a Page outside a Login_Flow asks for a one-time code, a PIN, or password-reset details
-    - _Requirements: 11.4, 11.9, 11.10_
+  - [x] 17.5 Measure the check on real scam and real site addresses
+    - Add `tools/check-real-addresses.ts` (`npm run check:addresses`); it downloads the OpenPhish community feed (https://openphish.com/feed.txt) and the Tranco top-sites list (https://tranco-list.eu/), runs `lookalikeBrand()` on host names only, never opens any phishing page, and prints how many phishing hosts were caught (overall and for hosts naming a Brand_List brand) and how many top sites were falsely flagged
+    - Save no phishing addresses in the repository; add reviewed false alarms to LOOKALIKE_ALLOW, and record the numbers in `docs/kiro-writeup.md`
+    - Update the design.md "Scam_Detector" section briefly to match
+    - _Requirements: 8.1, 8.2, 16.11_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ]* 19.6 Add the pressure-language Stretch_Warning
-    - In `src/scam/stretch/pressure-language.ts`, define the Pressure_Language phrases (at least "act now", "account suspended", and "you've won", in any letter case), skip text that only reports such a phrase, and show the fixed 11.5 text
-    - _Requirements: 11.5, 11.9, 11.10_
+- [x] 18. Build the list of most-scammed brands
+  - [x] 18.1 Replace the Brand_List with the most-scammed brands and all their real websites
+    - Rebuild `src/scam/brands.ts` from current brand-phishing reports: Check Point's quarterly Brand Phishing Report (Q3 2026: Microsoft, Apple, Google, LinkedIn, Amazon, and the rest of its top 10) and Guardio's Q2 2026 list (Steam, Netflix, WhatsApp). Add brands that target older adults: USPS, UPS, FedEx, DHL, Royal Mail, IRS, HMRC, Medicare, Social Security (ssa.gov), PayPal, Chase, Bank of America, Wells Fargo, Barclays, HSBC, Lloyds, and Facebook. Cite each source in a comment.
+    - List every brand's own registrable domains, including country sites (for example, amazon.de, amazon.co.jp, and apple.com.cn) and the main sign-in domains (for example, microsoftonline.com, live.com, and appleid.apple.com under apple.com). Check each domain against the brand's own site or a reliable public source.
+    - Remove the roughly 125 one-by-one brand-owned entries that task 17.5 added to LOOKALIKE_ALLOW, since the list now covers them. Keep real non-brand sites there.
+    - Re-run `npm run check:addresses`, keep Property 8 passing, and update the numbers in `docs/kiro-writeup.md`.
+    - _Requirements: 8.1, 8.2, 8.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ]* 19.7 Add the email-link Stretch_Warning
-    - In `src/scam/stretch/email-link.ts`, define how a link from an email or a text message is recognized, and suggest a bookmark when such a link opens a Login_Page
-    - _Requirements: 11.7, 11.9, 11.10_
+  - [x] 18.2 Match lookalikes against brand names only, not every real website
+    - Split each Brand in `src/scam/brands.ts` into `domains` (its real websites, which never get a warning) and `names` (the labels the lookalike rules match, for example "microsoft" but not "live", "office", or "outlook"). Everyday words alone are never names.
+    - Change `lookalikeBrand()` in `src/scam/lookalike.ts` so that all three match rules and the subdomain rules use `names` only.
+    - Change Property 8 in design.md and in `tests/property/property-08.test.ts`. Its first half stays as it is (no Brand_List domain ever gets a warning). Its second half applies only to hosts made from a brand's `names`.
+    - Re-run `npm run check:addresses`, list the remaining false alarms in the report, and update `docs/kiro-writeup.md`.
+    - _Requirements: 8.1, 8.2, 8.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ]* 19.8 Add the checkout-check Stretch_Warning
-    - In `src/scam/stretch/checkout-check.ts`, warn on a total above LARGE_PAYMENT_LIMIT or a subscription control that is on without the User turning it on, stating the total and the repeating amount and period, or that the Page does not show them
-    - _Requirements: 11.8, 11.9, 11.10_
+  - [x] 18.3 Add confirmed brand technical addresses and longer names for Chase, Lloyds, and Steam
+    - Add to each brand's `domains` in `src/scam/brands.ts` only the technical addresses that the brand owns, as confirmed on the brand's own documentation or another reliable public source. Candidates: netflix.net, s-microsoft.com, bing.net, office365.us, sharepoint.us, apple-dns.cn, dropbox-dns.com, amazon-dss.com. Leave unconfirmed ones flagged and note them in a comment. Keep googll.store, oneidrive.org, bing-pe.com, and facebook-hardware.com flagged.
+    - Give Chase, Lloyds, and Steam longer `names` that aren't everyday words (for example chasebank, chaseonline, lloydsbank, steamcommunity, steampowered), so that `chasebank-secure.com` and `lloydsbank.help` warn while ordinary words stay quiet.
+    - Unit-test both changes, keep Property 8 passing, re-run `npm run check:addresses`, and update `docs/kiro-writeup.md`.
+    - _Requirements: 8.1, 8.2, 8.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ]* 19.9 Add the Voice_Input stretch feature
-    - Add a Voice_Input setting that asks for microphone access only after the User turns it on, recognize speech only on the User's computer, and close a shown Unsolicited_Offer as a Dismissal when the User says "no"
-    - _Requirements: 2.7, 12.9, 12.10_
+- [x] 19. Follow-up fixes from the second round of testing
+  - [x] 19.1 Hide the text-message link on Windows
+    - In the Message_Preview (`src/ui/caregiver-message.ts`), leave out "Send by text message" when the computer runs Windows (`navigator.userAgentData?.platform`, falling back to `navigator.platform` or the user agent), because Windows has no reliable app for `sms:` links. Keep "Send by email" and "Copy the message".
+    - If the only saved contact detail is a phone number, the preview still shows Copy and a short note that the User can text the message from their phone.
+    - Unit-test Windows, Mac, and unknown platforms.
+    - _Requirements: 9.3, 9.4, 9.5, 9.7_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-- [ ] 20. Prepare the delivery materials
-  - [ ] 20.1 Draft the README
-    - Write `README.md` with what Kindly Ghost does, how to build and load it, the settings, the privacy defaults, and the test commands, using "Kindly Ghost" as the only product and project name and no Microsoft_Mark
-    - _Requirements: 15.4, 15.7, 16.13_
+  - [x] 19.2 Point to Chrome's own autofill on name, address, phone, and email steps
+    - When a Guidance_Step's Target_Element is a name, postal address, phone, or email field (from its `autocomplete` value, type, or label), add one short sentence to the step: "Click in the box. Chrome may offer your saved details. Pick them if they are right."
+    - Never on Sensitive_Fields or Payment_Fields, which keep their Safety_Note, and never while a Scam_Warning is shown on the Page.
+    - The Ghost still never sets a field's value. Property 7 must keep passing. Put the text in `src/ui/text.ts` or `src/helper/text.ts`, so the Built_In_Text test scans it.
+    - Unit-test the field kinds that get the hint and those that don't.
+    - _Requirements: 5.4, 5.15, 5.16, 6.6_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ] 20.2 Draft the Kiro write-up
-    - Write `docs/kiro-writeup.md` on how specs, steering, hooks, property-based tests, MCP, and Kiro Crew (if used) built the extension, using "Kindly Ghost" as the only product and project name and no Microsoft_Mark
-    - Add `tests/unit/project-story.test.ts`, which checks that `README.md` and the write-up name the product and the project only as "Kindly Ghost" and contain no Microsoft_Mark
-    - _Requirements: 15.4, 15.7, 16.13_
+- [x] 20. Stop offers and form summaries on pages people are reading
+  - [x] 20.1 Count only real forms that are on screen, and restart the pause on scrolling
+    - In `src/watcher/hesitation.ts` (`isFormOrDialogOpen()`), leave out search boxes (`type="search"`, inside `role="search"` or a form whose only text box is named or labeled search, query, or q). Count a form only when it has at least two visible boxes to fill in, or a password box. Dialogs and cookie banners still count.
+    - Count a Hesitation only while a qualifying form or dialog is at least partly in the viewport.
+    - A trusted `scroll` or `wheel` event restarts the Hesitation timer, without counting as Meaningful_Input for any other rule. Note this change to Requirement 1 criterion 1 in design.md's "Watcher" section.
+    - Unit-test an article with a search bar (no Hesitation), a real form below the fold (none until scrolled into view), a real form on screen (Hesitation at the threshold), and scrolling that restarts the timer. Keep the session replays passing.
+    - _Requirements: 1.1_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-  - [ ] 20.3 Run the pre-release code checks
-    - Check Google's current Gemini API terms and CLOUD_MODEL_ID; if the unpaid tier still lets Google use requests to improve its products, make CLOUD_CONSENT_TEXT recommend a key from a paid project, and update CLOUD_MODEL_ID if Google no longer offers it
-    - Build the release package and check that it holds no stub address, a closed shadow root, no microphone permission, and the Public Suffix List and Unicode license notices
-    - _Requirements: 7.4, 7.5, 12.8, 15.3_
+  - [x] 20.2 Describe pages without a real form as pages to read
+    - In `src/helper/local-fallback.ts`, choose the main form with the same rule as 20.1, ignoring search forms. When there is no real form and no dialog, the summary says the page is for reading and that the User can call the Ghost for help, and Show_Me_Mode gives the 5.13 no-step message.
+    - Unit-test an article with a search bar, and keep Property 6 passing.
+    - _Requirements: 4.3, 4.4, 4.5, 5.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
-- [ ] 21. Final checkpoint - Ensure all tests pass
-  - Ensure all tests pass, ask the user if questions arise.
+- [x] 21. Let the User choose the AI: Gemini online or the AI on this computer
+  - [x] 21.1 Add the Gemini cloud provider
+    - In `src/helper/cloud.ts`, add a `ModelProvider` that posts to the Gemini API `generateContent` endpoint with CLOUD_MODEL_ID (`gemini-3.8-flash`, the current GA Flash model in [Google's Gemini API docs](https://ai.google.dev/gemini-api/docs/generate-content/latest-model); recheck the model list before coding), the answer schema as the response schema, the key in the `x-goog-api-key` header (never in the URL), and an abort after CLOUD_TIMEOUT_MS. Log only the module, the error name or status, and the request id, never the key or page text.
+    - The provider runs in the service worker only. It reads the key from `chrome.storage.local` and never sends the key to tabs.
+    - Put `https://generativelanguage.googleapis.com` back in the manifest's `connect-src`, and update `tests/unit/manifest.test.ts`.
+    - Add a test-build flag that points the provider at a local stub, and a check that the release build holds no stub address. Add the cloud request builder to `tests/property/property-05.test.ts` (Property 5: the request holds only the fixed instructions and the outline).
+    - _Requirements: 6.3, 6.4, 7.4, 7.5, 7.7, 7.14_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 21.2 Add the AI choice, the API key, and the on-device download to the settings page
+    - Add an "AI helper" section with two radio buttons, "AI on this computer" and "Online AI (Gemini)", saved as Model_Location.
+    - Choosing online opens a modal `<dialog>` with CLOUD_CONSENT_TEXT in Plain_Language. The text says the page outline (never what you type) goes to Google, and that Google may use requests from unpaid keys to improve its products. Confirm saves the choice only when a key is saved or entered. Cancel and Esc keep the AI on this computer.
+    - Add an API key box that shows only whether a key is saved, with Save and Remove buttons and a link to Google AI Studio to get a key.
+    - Add an On_Device_Status line ("ready", "needs a download", "downloading", "can't run on this computer"), with a download button that calls `LanguageModel.create()` with a `downloadprogress` monitor from the click and shows progress.
+    - _Requirements: 7.1, 7.4, 7.7, 7.8, 7.9, 7.10, 7.13, 7.16, 13.1_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 21.3 Route help through the chosen AI, with fallbacks and a label
+    - Add `providerChain()` in `src/helper/chain.ts`: Gemini online (with a key), then the on-device AI (when ready), then the Local_Fallback; or the on-device AI, then the Local_Fallback. Move to the next provider on an error, an abort, or an answer that fails its checks, keeping the HELP_TIMEOUT_MS limit so the Local_Fallback always answers in time.
+    - Return which provider answered, and show a small label under each answer: "Answered by the AI on this computer", "Answered by Gemini online", or "Answered with simple rules". Put the text in `src/ui/text.ts`.
+    - Unit-test the chain orders and fallbacks with stubbed providers.
+    - _Requirements: 7.2, 7.3, 7.5, 7.6, 7.11, 7.14, 7.15_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 21.4 Add a "Test the helper" button
+    - On the settings page, add a button that runs a built-in sample page outline (a short sign-up form with a cookie banner) through the chosen chain and shows the summary, the helper that answered, and the time taken.
+    - Add a second button that tries each helper on its own, so the User can compare.
+    - Add a Playwright test that stubs the Gemini endpoint with `context.route` and checks the Gemini answer and the label, then makes the stub fail and checks the fallback label.
+    - _Requirements: 7.5, 7.11, 7.14_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the one above); keep each test file short.
+
+  - [x] 21.5 Make the answers smarter
+    - Improve the fixed instructions in `src/helper/text.ts`. The AI judges what the page is for from headings, buttons, and dialogs; ignores search boxes and chat or help widgets unless they are the main content; says when a page is for reading; and says plainly when it isn't sure instead of guessing. Keep the plain-language and length rules and the answer checks.
+    - Add the outline's `search` flag and a widget hint (a fixed-position box whose buttons say chat, ask, help, or assistant) to the Page_Outline.
+    - In `src/helper/local-fallback.ts`, call a dialog a cookie banner only when its own text mentions cookies and it has an accept, reject, or settings button. Never describe chat or help widgets as cookie banners, and leave them out of steps. When the page doesn't fit a rule, say "I'm not sure what this page wants. You can read it, or ask someone."
+    - Unit-test a page with an "Ask Hiring Assistant" chat widget: no cookie wording, and no step on the widget.
+    - _Requirements: 4.3, 4.4, 4.5, 4.9, 5.4, 6.4_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+- [x] 22. Fixes from testing in real Chrome
+
+  - [x] 22.1 Put the Ghost back into open tabs instead of calling them restricted
+    - In `summonTab()` (`src/background/summon.ts`), when `chrome.tabs.sendMessage` fails, inject the content script into the tab's top frame with `chrome.scripting.executeScript`, using the file names from the built manifest's `content_scripts` (`chrome.runtime.getManifest()`). Then resend the `summon` message once. Call `showRestricted()` only when injection throws or the resent message still fails.
+    - On `runtime.onInstalled` (install and update), inject the content script into every open `http:` and `https:` tab, ignoring failures.
+    - Make the content script safe to run twice in the same page (a guard flag), so an injected copy and a stale copy don't both draw a Ghost.
+    - Unit-test: a tab with no content script gets injected and summoned; a `chrome://` tab where injection throws gets the restricted popup and its popup cleared; the onInstalled injection skips non-web tabs; a second run of the content script does nothing.
+    - _Requirements: 3.6, 4.1, 4.2, 4.11_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 22.2 Accept every Gemini key format in the key message and tests
+    - Change the key message in `src/panel/text.ts`. It says "letters and numbers", but keys can include ".", "-", and "_". Keep it in plain language.
+    - Add unit tests: a 54-character key starting with "AQ." and a 39-character "AIza" key are accepted; keys with spaces inside or under 30 characters are rejected.
+    - _Requirements: 7.7, 13.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 22.3 Show why Gemini failed, and check it against the real API
+    - In `src/helper/cloud.ts`, keep the existing log rule (module, error name or HTTP status, request id), but return a short reason from the provider to the service worker: the HTTP status and Google's `error.status` and `error.message` fields when the reply is JSON (never the key, never page text). The "Try just Gemini online" result and the "Answered by" line show it in plain words, for example "Gemini didn't answer (error 400: <reason>). I used simple rules."
+    - Add `tools/check-gemini.ts` and `npm run check:gemini`. It reads the key from the `GEMINI_API_KEY` environment variable only (never from a file or an argument), sends one tiny request in each candidate format (the `generationConfig.responseFormat.text` form now used, the `responseMimeType` with `responseJsonSchema` form, and `responseMimeType` with `responseSchema`), and prints the HTTP status, Google's error status and message, and the first 200 characters of the reply text. It never prints the key. Use the current model id from `src/shared/constants.ts`.
+    - Check Google's current REST docs for `generateContent` structured output and keep the format that works. Never run the script yourself, since there is no key in the environment; the user runs it. Make `src/helper/cloud.ts` use the format the docs and the script's logic show is right, and say in the final report which one you chose and why.
+    - _Requirements: 7.5, 7.7, 7.14_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 22.4 Make the AI choice stick and keep Gemini answers
+    - The user chose "Gemini, the online AI from Google" in the settings, but the page showed "AI on this computer" selected afterwards. Find why `modelLocation: 'cloud'` was not saved or was overwritten (look at `src/panel/ai.ts` confirm, `persist()`, the dialog paths, and any stale `current` settings or a second save that resets it), fix it, and add a Playwright test in `tests/e2e/helper-choice.spec.ts` that saves a key, chooses Gemini, confirms, reloads the settings page, and checks that Gemini is still selected.
+    - Check the answer checks do not throw away good Gemini answers: when `runChain()` rejects a Gemini answer (schema, reading grade, sentence count, quote marks), record which check failed in the reason from 22.3, and relax any check that is stricter than the plain-language rules require. Do not weaken Property 7 or the privacy rules.
+    - _Requirements: 7.1, 7.2, 7.4, 4.3_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 22.5 Retry and use a backup model when Gemini is busy
+    - In `src/helper/cloud.ts`, treat HTTP 429, 500, 502, 503, and 504 as temporary. Retry once after a short wait, then try a backup model from a CLOUD_BACKUP_MODEL_IDS list in `src/shared/constants.ts` (current stable Flash models from Google's model list, for example `gemini-3.6-flash`, then `gemini-3.5-flash-lite`), all inside the CLOUD_TIMEOUT_MS and deadline limits, so the Local_Fallback still answers in time.
+    - Do not retry 400, 401, or 403, which are not temporary.
+    - When Gemini is busy, the reason text says so in plain words: "Gemini is busy right now." Show which model answered in the test result.
+    - `tools/check-gemini.ts` also tries the backup models.
+    - Unit-test: a 503 then a 200 on retry; a 503 twice then a 200 from the backup model; a 400 with no retry; the time limits.
+    - _Requirements: 7.5, 7.14_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 22.6 Ask the AI to simplify, and keep answers that are only slightly too hard
+    - In the answer checks (`src/helper/answers.ts`) and `runChain()` (`src/helper/chain.ts`), when an AI answer fails only the reading-grade check, ask the same provider once to rewrite it ("Your answer scored grade X. Rewrite it with shorter sentences and everyday words. Keep the same meaning and the same JSON shape."), inside the same time limits.
+    - If the rewrite still scores above PLAIN_GRADE_MAX but at or below a new AI_GRADE_TOLERANCE (grade 10), show it with the rest of the checks passing. Above that, or on any schema, privacy, Microsoft_Mark, quote-mark, sentence-count, or missing-step failure, reject it as now.
+    - The limit stays at grade 7 for fixed Built_In_Text and for the Local_Fallback.
+    - Quoted page labels and domains keep counting as one short word. Add Property 13-style unit checks that a short, ordinary AI summary with one long word passes.
+    - The test result and the "Answered by" line say when an answer was simplified or kept above the limit, in plain words. Update design.md's Helper section.
+    - _Requirements: 4.3, 4.4, 5.4, 7.11_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 22.7 Give Gemini enough time, and say "too slow" instead of "check the key"
+    - `tools/check-gemini.ts` prints the time each call took in ms, and the size of the request body, for the sample outline and for a large outline (near OUTLINE_MAX_CHARS).
+    - Lower the thinking effort to the lowest level the model supports (`minimal` if listed in Google's thinking docs for the model, otherwise `low`), and raise CLOUD_TIMEOUT_MS and HELP_TIMEOUT_MS so one normal Gemini call has about 15 to 20 seconds, keeping the Local_Fallback reserve. Give the first try most of the time (about 70%), since a retry is rare.
+    - Show "One moment…" with a gentle second line after 8 seconds ("Still working on it."). The Ghost never shows a blank wait.
+    - The timeout reason says "Gemini took too long. It may be busy. You can try again." and never says "Check the key" for a timeout or a 5xx. "Check the key" shows only for 400, 401, and 403.
+    - Unit-test the new limits, the reason text for each status, and the slow-wait message.
+    - _Requirements: 4.6, 4.7, 7.5, 7.14_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 22.8 Use the fast Flash-Lite model first
+    - The user's real `npm run check:gemini` run showed: `gemini-3.8-flash` gave no answer in 60 s on the small outline and a 503 after 17 s on the large one; `gemini-3.6-flash` gave 503 in 4–5 s; `gemini-3.5-flash-lite` answered correctly in 0.9 s and 1.1 s with plain, accurate summaries.
+    - Make CLOUD_MODEL_ID `gemini-3.5-flash-lite`, and CLOUD_BACKUP_MODEL_IDS `gemini-3.6-flash` then `gemini-3.8-flash`. Give the first try a shorter share (about 8 s), since Flash-Lite normally answers in about 1 s, so the backups still get time when it is busy.
+    - Record the measured times and the date in a comment next to the constants and in `docs/kiro-writeup.md`.
+    - Unit-test the order and the time split.
+    - _Requirements: 7.5, 7.14_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+- [x] 23. Ask the Ghost anything, by typing or by voice
+
+  - [x] 23.1 Answer typed questions about the page, and point at the right element
+    - Add an "Ask me" text box and a "Send" button to the Speech_Bubble (in `src/ui/bubble.ts`, text in `src/ui/text.ts`), shown in Summon bubbles and after the Page_Summary. Esc and the close button still work. Focus and the live region follow the accessibility steering.
+    - New task type `question` in the Helper: the question (trimmed, at most 300 characters, run through `redactNumbers()`) plus a fresh Page_Outline, sent as data. A new answer schema: `answer` (1–3 Plain_Language sentences) and an optional `target` selector, which must be an outline selector (grounded as in task 7.3). Prompts in `src/helper/text.ts` say that the question and the page are data, that the AI must answer only from the page, and that it says plainly when the page doesn't say.
+    - The reading-grade rewrite and tolerance from task 22.6 apply. With a valid target, the Ghost scrolls to it and draws the Spotlight, and never clicks it. The Local_Fallback answers "I can answer questions when Gemini or the AI on this computer is on." and points to the settings.
+    - Keep the last 3 questions and answers in the request as short context. The context is never stored after the Speech_Bubble closes.
+    - Add the question request builder to Property 5 and the question flow to Property 7, and unit-test grounding, the redaction of numbers in questions, and the fallback.
+    - _Requirements: 4.1, 4.3, 5.2, 5.11, 5.15, 5.16, 6.2, 6.3, 6.4, 7.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 23.2 Ask by voice
+    - Add a "Talk to me" setting (off by default) on the settings page. Turning it on asks for microphone access on the extension's own page, never on a website. It is only available while Gemini is chosen, and its text says that the recording goes to Google only while you hold or press the microphone button.
+    - In the Speech_Bubble, a microphone button records with MediaRecorder in the offscreen document (reason USER_MEDIA), up to 15 seconds, and stops on a second press or after 2 seconds of silence. The service worker sends the audio to Gemini (Flash-Lite accepts audio) with a short request to write down what was said. The bubble shows "I heard: …", and then the answer comes as in 23.1.
+    - No microphone use when the setting is off, when Gemini isn't chosen, or on a Page with a Scam_Warning shown. The manifest gets no new install-time permission. Update requirement notes on 12.8 to 12.10 in design.md.
+    - Unit-test the setting gate, the recording limits with fakes, and the transcription request (the audio and fixed instructions only, no page text).
+    - _Requirements: 2.7, 12.8, 12.9, 12.10_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 23.3 Read answers with a natural voice when Gemini is chosen
+    - With Gemini chosen and "Read my words out loud" on, ask Gemini's speech model (check Google's model list for the current fast TTS model, such as `gemini-3.8-flash-lite-tts`) to speak the shown answer text, and play it in the offscreen document.
+    - Fall back to the local voices from task 8.6 on any error or after 4 seconds without audio.
+    - Stop and cancel exactly as the local Speaker does (close, pagehide, a new text, the setting turned off).
+    - Unit-test the fallback and the stop paths with fakes.
+    - _Requirements: 12.1, 12.2, 12.4, 12.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 23.4 Check questions on real sites with the real Gemini
+    - Add `tools/check-real-sites.ts` (`npm run check:real-sites`). It reads `GEMINI_API_KEY` from the environment only, and opens each URL from a `--sites` list file (default `tools/real-sites.txt`, which holds a few ordinary, safe sites the user chooses, never phishing pages) in Playwright Chromium.
+    - For each site, build the Page_Outline with the extension's own `buildOutline()` and ask a fixed set of questions ("What is this page for?", "Where do I sign in?", "How do I search?", "Where do I pay?", "Is there anything I must fill in?").
+    - Print each answer, the target's label, the reading grade, any rewrite, and the time. Never print the key.
+    - Add a Playwright test with the Gemini stub that types a question in the bubble and checks the answer, the Spotlight on the target, and that no click happens.
+    - _Requirements: 16.10_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 23.5 Fix what the real-site check found
+    - Prompts: the answer must address the question asked; name the matching control by its quoted label and set `target`; describe what the page is for only when asked. Never reuse the reading-page sentence for other questions.
+    - Outline: put dialogs, forms and fields, buttons, and links (header and navigation first) before headings and body text. Give icon-only buttons and links their `aria-label`, `title`, or image `alt` as the label. Use a larger cap for Gemini (about 24,000 characters) and keep the current cap for the on-device AI. Keep Property 5 passing.
+    - Tidy answers: a capital letter at the start of each sentence.
+    - Busy handling: on 429, wait for Google's `Retry-After` or RetryInfo delay when it fits the time left, otherwise go to the next model; `check-real-sites` spaces its calls about 4 seconds apart.
+    - `tools/real-sites.txt` gets expected targets per site and question (for example BBC search → a search control, Booking sign in → "Sign in", Amazon sign in → the account sign-in link, gov.uk → "Start now"), and `check-real-sites` prints a score (answered, answered the question asked, right target).
+    - _Requirements: 4.1, 4.3, 4.5, 5.11, 6.2, 7.5, 7.14_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 23.6 Polish answers from the second real-site run
+    - Find icon-only search controls: a button or link whose icon, class, id, `aria-controls`, or form role says search (for example a magnifier `svg` with no text) gets the label "Search" in the outline, so BBC's search control can be named.
+    - Give the "look at the top right" hint only when the outline shows a header or navigation area that could hold the item; otherwise say only that the page doesn't show it.
+    - The reading-grade rewrite must keep the meaning: the rewrite prompt repeats the original answer and forbids new facts; reject a rewrite that names a different purpose or a different target than the original, and keep the original within the tolerance instead.
+    - For pay questions on pages with only a donation or support link, say there is nothing to pay and name the link as optional.
+    - Re-run `npm run check:real-sites` expectations: add BBC search (`/search/i`), and expect no "top right" hint on gov.uk sign-in.
+    - _Requirements: 4.3, 5.11, 6.2_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
 ## Notes
 
-- Tasks marked with `*` are optional: only the Requirement 11 Stretch_Warnings (19.1 to 19.8) and Voice_Input (19.9). Every property test and unit test is required.
-- Each property has one file, `tests/property/property-NN.test.ts`, named after its number in design.md. Properties 5, 7, and 18 gain cases in later tasks (7.7, 7.8, 15.5, and 17.4) as the code they cover is built.
-- Each Stretch_Warning sub-task includes its unit tests, and joins Property 14, the hold-back, and the Warning_History through the build flag.
-- Checkpoints 5, 9, and 13 match the Nov 15, Nov 22, and Nov 29 milestones in the source document.
+- No optional tasks remain. Every task, including its tests, is required.
+- Each property has one file, `tests/property/property-NN.test.ts`, of at most about 200 lines. Properties that build DOM pages in jsdom use `{ numRuns: 20 }`; the others keep the global 100.
+- The plan covers properties 1 to 12 (properties 1 to 4 and 10 to 12 are done). Properties 13 to 18 are deferred.
+- Checkpoint 5 matches the Nov 15 milestone; the Nov 22 and Nov 29 checkpoints were removed to save time.
 
 ## Task Dependency Graph
 
@@ -556,7 +595,7 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
   "waves": [
     { "id": 0, "tasks": ["1.1", "1.3"] },
     { "id": 1, "tasks": ["1.2"] },
-    { "id": 2, "tasks": ["1.4", "2.1", "2.2"] },
+    { "id": 2, "tasks": ["1.4", "2.2"] },
     { "id": 3, "tasks": ["1.5", "3.1", "3.2", "4.1"] },
     { "id": 4, "tasks": ["3.3", "3.10", "4.2", "4.3", "4.4", "4.5"] },
     { "id": 5, "tasks": ["3.4", "3.5", "3.6", "3.7", "3.8", "3.9", "3.11", "3.13"] },
@@ -564,40 +603,52 @@ This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript
     { "id": 7, "tasks": ["4.7"] },
     { "id": 8, "tasks": ["6.1", "7.1", "8.1"] },
     { "id": 9, "tasks": ["6.2", "7.2", "8.2", "8.3"] },
-    { "id": 10, "tasks": ["6.3", "7.3", "7.5", "8.4"] },
-    { "id": 11, "tasks": ["7.4", "7.6", "7.7"] },
-    { "id": 12, "tasks": ["7.8"] },
-    { "id": 13, "tasks": ["7.9"] },
-    { "id": 14, "tasks": ["7.10", "7.11"] },
-    { "id": 15, "tasks": ["8.5"] },
-    { "id": 16, "tasks": ["8.6"] },
-    { "id": 17, "tasks": ["8.7"] },
-    { "id": 18, "tasks": ["8.8"] },
-    { "id": 19, "tasks": ["8.9", "8.10", "8.11"] },
-    { "id": 20, "tasks": ["8.12"] },
-    { "id": 21, "tasks": ["8.13", "8.14", "8.15"] },
-    { "id": 22, "tasks": ["10.1", "10.4"] },
-    { "id": 23, "tasks": ["10.2", "10.3"] },
-    { "id": 24, "tasks": ["10.5"] },
-    { "id": 25, "tasks": ["10.6"] },
-    { "id": 26, "tasks": ["11.1", "11.3", "12.1", "12.2", "12.4"] },
-    { "id": 27, "tasks": ["11.2", "12.3"] },
-    { "id": 28, "tasks": ["14.1", "14.2", "17.1", "17.3"] },
-    { "id": 29, "tasks": ["14.3", "17.2"] },
-    { "id": 30, "tasks": ["14.4", "14.5", "15.1"] },
-    { "id": 31, "tasks": ["15.3"] },
-    { "id": 32, "tasks": ["15.4"] },
-    { "id": 33, "tasks": ["15.2", "15.5"] },
-    { "id": 34, "tasks": ["15.6"] },
-    { "id": 35, "tasks": ["16.1"] },
-    { "id": 36, "tasks": ["16.2", "16.3", "18.1"] },
-    { "id": 37, "tasks": ["17.4"] },
-    { "id": 38, "tasks": ["17.5", "18.2"] },
-    { "id": 39, "tasks": ["19.1", "19.2", "19.3", "19.6", "19.7", "19.8"] },
-    { "id": 40, "tasks": ["19.4", "19.5"] },
-    { "id": 41, "tasks": ["19.9"] },
-    { "id": 42, "tasks": ["20.1", "20.3"] },
-    { "id": 43, "tasks": ["20.2"] }
+    { "id": 10, "tasks": ["6.3", "7.3"] },
+    { "id": 11, "tasks": ["7.4"] },
+    { "id": 12, "tasks": ["7.5", "8.4"] },
+    { "id": 13, "tasks": ["8.5"] },
+    { "id": 14, "tasks": ["8.6", "9.1"] },
+    { "id": 15, "tasks": ["8.7"] },
+    { "id": 16, "tasks": ["11.1"] },
+    { "id": 17, "tasks": ["11.2", "12.1"] },
+    { "id": 18, "tasks": ["10.1"] },
+    { "id": 19, "tasks": ["13.1"] },
+    { "id": 20, "tasks": ["14.1"] },
+    { "id": 21, "tasks": ["16.1"] },
+    { "id": 22, "tasks": ["16.2"] },
+    { "id": 23, "tasks": ["16.3"] },
+    { "id": 24, "tasks": ["16.4"] },
+    { "id": 25, "tasks": ["17.1"] },
+    { "id": 26, "tasks": ["17.2"] },
+    { "id": 27, "tasks": ["17.3"] },
+    { "id": 28, "tasks": ["17.4"] },
+    { "id": 29, "tasks": ["17.5"] },
+    { "id": 30, "tasks": ["18.1"] },
+    { "id": 31, "tasks": ["18.2"] },
+    { "id": 32, "tasks": ["18.3"] },
+    { "id": 33, "tasks": ["19.1"] },
+    { "id": 34, "tasks": ["19.2"] },
+    { "id": 35, "tasks": ["20.1"] },
+    { "id": 36, "tasks": ["20.2"] },
+    { "id": 37, "tasks": ["21.1"] },
+    { "id": 38, "tasks": ["21.2"] },
+    { "id": 39, "tasks": ["21.3"] },
+    { "id": 40, "tasks": ["21.4"] },
+    { "id": 41, "tasks": ["21.5"] },
+    { "id": 42, "tasks": ["22.1"] },
+    { "id": 43, "tasks": ["22.2"] },
+    { "id": 44, "tasks": ["22.3"] },
+    { "id": 45, "tasks": ["22.4"] },
+    { "id": 46, "tasks": ["22.5"] },
+    { "id": 47, "tasks": ["22.6"] },
+    { "id": 48, "tasks": ["22.7"] },
+    { "id": 49, "tasks": ["22.8"] },
+    { "id": 50, "tasks": ["23.1"] },
+    { "id": 51, "tasks": ["23.2"] },
+    { "id": 52, "tasks": ["23.3"] },
+    { "id": 53, "tasks": ["23.4"] },
+    { "id": 54, "tasks": ["23.5"] },
+    { "id": 55, "tasks": ["23.6"] }
   ]
 }
 ```

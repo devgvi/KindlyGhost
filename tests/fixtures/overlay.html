@@ -1,0 +1,78 @@
+<!doctype html>
+<!--
+  A test page for the Ghost_UI's overlay, after spikes/dom/overlay.html (tests/e2e/overlay.spec.ts
+  and tests/e2e/overlay-content.spec.ts). It has a modal dialog that the Page moves with a CSS
+  transform, a second modal dialog opened from the first, elements that go full screen, a fixed
+  element with the highest z-index over the overlay's corner, and style rules that try to hide,
+  shrink, recolor, or move the overlay host wherever it goes.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Overlay test page</title>
+    <style>
+      /* A Page that sizes its text in rem from a tiny root size. Ghost_UI text must not follow it. */
+      html { font-size: 5px; }
+      body { margin: 0; padding: 8px; font: 18px serif; color: #000; background: #fff; }
+      #player { width: 480px; height: 100px; color: #fff; background: #234; }
+      #video { display: block; width: 320px; height: 60px; background: #432; }
+      /* A Page element over the overlay's corner, with the highest z-index. */
+      #blocker { position: fixed; right: 0; bottom: 0; width: 50vw; height: 60vh; z-index: 2147483647; background: rgb(255 0 0 / 0.3); }
+      /* Pages often move or scale their dialogs. */
+      #dialog { transform: translateX(10px); }
+      /* Rules that match the host as a child of <html>, of a dialog, or of the full-screen element. */
+      html > :not(head, body), dialog > :not(p, button), #player > *, [popover] {
+        display: none !important;
+        position: static !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: auto !important;
+        font-size: 2px !important;
+        color: #fff !important;
+      }
+      /* A rule for every backdrop in the top layer, which would also dim the Page under the host. */
+      ::backdrop { background: rgb(0 0 0 / 0.4); }
+    </style>
+  </head>
+  <body>
+    <p>
+      <button id="page-button" type="button" data-clicks="0">Page button</button>
+      <label>Page field <input id="page-field"></label>
+    </p>
+    <p>
+      <button id="open-dialog" type="button">Open the modal dialog</button>
+      <button id="fullscreen-player" type="button">Player full screen</button>
+      <button id="fullscreen-video" type="button">Video full screen</button>
+    </p>
+    <div id="player">Player</div>
+    <video id="video"></video>
+    <div id="blocker"></div>
+    <dialog id="dialog">
+      <p>A modal dialog</p>
+      <button id="open-dialog2" type="button">Open a second dialog</button>
+      <button id="close-dialog" type="button">Close</button>
+    </dialog>
+    <dialog id="dialog2">
+      <p>A second modal dialog</p>
+      <button id="close-dialog2" type="button">Close</button>
+    </dialog>
+    <script>
+      const byId = (id) => document.getElementById(id);
+      byId('page-button').addEventListener('click', (event) => {
+        event.currentTarget.dataset.clicks = String(Number(event.currentTarget.dataset.clicks) + 1);
+      });
+      byId('open-dialog').addEventListener('click', () => byId('dialog').showModal());
+      byId('close-dialog').addEventListener('click', () => byId('dialog').close());
+      byId('open-dialog2').addEventListener('click', () => byId('dialog2').showModal());
+      byId('close-dialog2').addEventListener('click', () => byId('dialog2').close());
+      // In headless mode the promise can reject even when full screen starts (spikes/dom/FINDINGS.md).
+      const fullscreen = (id) => byId(id).requestFullscreen().catch(() => {});
+      byId('fullscreen-player').addEventListener('click', () => fullscreen('player'));
+      byId('fullscreen-video').addEventListener('click', () => fullscreen('video'));
+      // A key press is a user action too, and starts full screen without moving focus.
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'f') fullscreen('player');
+      });
+    </script>
+  </body>
+</html>
