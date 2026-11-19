@@ -1,32 +1,35 @@
-// The natural voice (task 23.3; 12.1, 12.2, 12.4, 12.5). With Gemini chosen, a shown answer or
-// Page_Summary is read by Gemini's speech model, which the service worker asks (speak message),
-// and every other text by the local voice from speaker.ts. It is a Speaker, so the
-// Speech_Bubble stops it the same way in every case: close, Esc, pagehide, a new text, the
-// setting turned off, and the stop-speaking button.
+// The natural voice (task 23.3, 24.1, 24.4; 12.1, 12.2, 12.4, 12.5). With Gemini chosen, a shown answer
+// or Page_Summary is read by Gemini's speech model, and every other text by the local voice from
+// speaker.ts. It is a Speaker, so the Speech_Bubble stops it the same way in every case: close,
+// Esc, pagehide, a new text, the setting turned off, and the stop-speaking button.
 //
-// Playback is in the content script with the Web Audio API: an AudioContext plays the PCM from
-// an AudioBuffer. Chrome lets a page's AudioContext run only after a user action on the Page,
-// and the User pressed Summon, Send, or a button before each answer. When the context still
-// can't run (a Summon from the toolbar gives the Page no user action), the play waits in
-// resume() until SPEECH_TIMEOUT_MS ends, and the local voice reads the text. Any error, no
-// audio within SPEECH_TIMEOUT_MS, or a blocked play falls back the same way, with nothing
-// shown. Only one voice ever speaks: each new text or stop ends the one before, and a late
-// reply for an older text is dropped.
-import { SPEECH_TIMEOUT_MS } from '../shared/constants.ts';
+// The sound plays in the offscreen document, not in the Page: Chrome lets a Page's AudioContext
+// run only after a click on that Page, and the Summon shortcut is no click. This module only
+// asks the service worker (the speak message) and waits for its reply, which comes when the
+// sound has started, and for a speech-ended message after that. Each text is read once. The
+// local voice starts only when the natural voice has failed, said it is not set up, or has not
+// started within NATURAL_VOICE_WAIT_MS, and the natural voice is told to stop first. It never
+// starts while the natural voice plays or is about to play. When "Read my words out loud" is
+// off, the service worker answers `muted`, and nothing is read at all.
+//
+// The request goes out the moment the text is known, and the Speech_Bubble shows the text at once
+// and never waits for the sound (task 24.4). The local voice also starts only after the reason
+// for the failure is written down: the service worker writes it before it answers `failed`, and
+// for a wait that ran out this module asks it to (RemoteVoice.report) and waits for the answer.
+import { NATURAL_VOICE_WAIT_MS } from '../shared/constants.ts';
 import type { SpeakReply } from '../shared/messages.ts';
-import { pcmSamples } from '../shared/pcm.ts';
 import type { Speaker } from './speaker.ts';
 
-/** One playing sound. `ended` resolves when it ends by itself. */
-export interface Playback {
+/** The natural voice, which the service worker and the offscreen document run for this tab. */
+export interface RemoteVoice {
+  /** Asks the service worker to read the text. Resolves when the sound has started, or says why not. */
+  request(text: string, speechId: string): Promise<SpeakReply>;
+  /** Tells the service worker to stop this tab's sound, and to drop a request that has not started it. */
   stop(): void;
-  ended: Promise<void>;
-}
-
-/** Plays raw PCM. Resolves to null when the browser blocks the sound. */
-export interface AudioPlayer {
-  play(audio: string, sampleRate: number): Promise<Playback | null>;
-  close(): void;
+  /** Tells the service worker that the sound did not start in time, so it writes that down. Resolves when it has. */
+  report(): Promise<void>;
+  /** Runs the listener when the sound for a speechId ends. */
+  onEnded(listener: (speechId: string) => void): void;
 }
 
 export interface NaturalSpeakerOptions {
@@ -34,61 +37,31 @@ export interface NaturalSpeakerOptions {
   local: Speaker | null;
   /** Whether Gemini is chosen now. Without it, every text goes to the local voice. */
   useCloud: () => boolean;
-  /** Sends the speak message to the service worker. */
-  request: (text: string) => Promise<SpeakReply>;
-  player: AudioPlayer | null;
+  remote: RemoteVoice | null;
   timeoutMs?: number;
 }
 
-/** Plays PCM with one AudioContext, made at the first play. Returns null where there is no AudioContext. */
-export function webAudioPlayer(Context: (new () => AudioContext) | undefined = globalThis.AudioContext): AudioPlayer | null {
-  if (Context === undefined) return null;
-  let context: AudioContext | null = null;
-  return {
-    async play(audio, sampleRate) {
-      context ??= new Context();
-      if (context.state !== 'running') await context.resume();
-      if (context.state !== 'running') return null;
-      const samples = pcmSamples(audio);
-      if (samples.length === 0) return null;
-      const buffer = context.createBuffer(1, samples.length, sampleRate);
-      buffer.copyToChannel(samples, 0);
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(context.destination);
-      const ended = new Promise<void>((resolve) => source.addEventListener('ended', () => resolve(), { once: true }));
-      source.start();
-      return {
-        stop: () => {
-          try {
-            source.stop();
-          } catch {
-            // It had ended already.
-          }
-          source.disconnect();
-        },
-        ended,
-      };
-    },
-    close() {
-      void context?.close().catch(() => undefined);
-      context = null;
-    },
-  };
-}
+/** The longest wait for the service worker to write a failure down, so a lost reply never keeps the local voice silent. */
+const REPORT_WAIT_MS = 1_000;
 
 /** The local Speaker with Gemini's natural voice for answers. Null when neither voice can play. */
-export function createNaturalSpeaker({ local, useCloud, request, player, timeoutMs = SPEECH_TIMEOUT_MS }: NaturalSpeakerOptions): Speaker | null {
-  if (player === null) return local;
+export function createNaturalSpeaker({ local, useCloud, remote, timeoutMs = NATURAL_VOICE_WAIT_MS }: NaturalSpeakerOptions): Speaker | null {
+  if (remote === null) return local;
   const listeners: ((speaking: boolean) => void)[] = [];
   let localSpeaking = false;
   // True from the speak message until the natural voice ends or gives way to the local one.
   let cloudBusy = false;
+  // True from the speak message until the natural voice ends, is stopped, or gives way. It tells
+  // when the service worker has something to stop.
+  let remoteActive = false;
   let shown = false;
-  // Each text gets a new turn, so a late reply or play for an older one is dropped.
+  // Each text gets a new turn, so a late reply or event for an older one is dropped.
   let turn = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let playing: Playback | null = null;
+  /** The speechId of the natural voice that has started and not ended, or null. */
+  let playingId: string | null = null;
+
+  const idOf = (number: number): string => `speech-${number}`;
 
   function emit(): void {
     const speaking = cloudBusy || localSpeaking;
@@ -101,11 +74,28 @@ export function createNaturalSpeaker({ local, useCloud, request, player, timeout
     emit();
   });
 
+  /** A speechId that ended before its start reply came, which can only happen for a very short sound. */
+  let endedEarly: string | null = null;
+
+  remote.onEnded((speechId) => {
+    if (speechId !== playingId) {
+      if (remoteActive && playingId === null) endedEarly = speechId;
+      return;
+    }
+    playingId = null;
+    remoteActive = false;
+    cloudBusy = false;
+    emit();
+  });
+
+  /** Ends the natural voice: the timer, and the service worker's request or sound. */
   function endCloud(): void {
     clearTimeout(timer);
     timer = undefined;
-    playing?.stop();
-    playing = null;
+    playingId = null;
+    endedEarly = null;
+    if (remoteActive) remote?.stop();
+    remoteActive = false;
   }
 
   function setCloudBusy(busy: boolean): void {
@@ -113,32 +103,48 @@ export function createNaturalSpeaker({ local, useCloud, request, player, timeout
     emit();
   }
 
-  /** Reads the text with the local voice in place of the natural one, if this turn is still current. */
-  function fallBack(mine: number, text: string): void {
+  /**
+   * Reads the text with the local voice in place of the natural one, if this turn is still
+   * current. With `record`, the reason is written down first (the service worker has already
+   * done it for a reply that says `failed`), and the stop-speaking button stays meanwhile.
+   */
+  function fallBack(mine: number, text: string, record: boolean): void {
     if (mine !== turn) return;
     turn += 1;
+    const later = turn;
+    // The natural voice stops first, so a late start never plays over the local voice.
     endCloud();
-    local?.speak(text);
-    setCloudBusy(false);
-  }
-
-  async function play(mine: number, text: string, reply: SpeakReply): Promise<void> {
-    if (mine !== turn) return;
-    if (!reply.ok || player === null) return fallBack(mine, text);
-    const playback = await player.play(reply.audio, reply.sampleRate).catch(() => null);
-    if (mine !== turn) {
-      playback?.stop();
+    const read = (): void => {
+      // A newer text or a stop came while the failure was written down.
+      if (later !== turn) return;
+      local?.speak(text);
+      setCloudBusy(false);
+    };
+    if (!record) {
+      read();
       return;
     }
-    if (playback === null) return fallBack(mine, text);
+    const written = new Promise<void>((resolve) => {
+      const give = setTimeout(resolve, REPORT_WAIT_MS);
+      void (remote?.report() ?? Promise.resolve()).catch(() => undefined).then(() => {
+        clearTimeout(give);
+        resolve();
+      });
+    });
+    void written.then(read);
+  }
+
+  function started(mine: number): void {
+    if (mine !== turn) return;
     clearTimeout(timer);
     timer = undefined;
-    playing = playback;
-    void playback.ended.then(() => {
-      if (mine !== turn || playing !== playback) return;
-      playing = null;
+    if (endedEarly === idOf(mine)) {
+      endedEarly = null;
+      remoteActive = false;
       setCloudBusy(false);
-    });
+      return;
+    }
+    playingId = idOf(mine);
   }
 
   function stop(): void {
@@ -161,10 +167,17 @@ export function createNaturalSpeaker({ local, useCloud, request, player, timeout
       // Busy first, so the stop-speaking button stays while the local voice stops.
       setCloudBusy(true);
       local?.stop();
-      timer = setTimeout(() => fallBack(mine, text), timeoutMs);
-      void request(text).then(
-        (reply) => play(mine, text, reply),
-        () => fallBack(mine, text),
+      remoteActive = true;
+      timer = setTimeout(() => fallBack(mine, text, true), timeoutMs);
+      remote.request(text, idOf(mine)).then(
+        (reply) => {
+          if (mine !== turn) return;
+          if (reply.ok) started(mine);
+          // Off means that Gemini isn't set up for the natural voice, and muted that nothing may be read.
+          else if (reply.problem === 'muted') stop();
+          else fallBack(mine, text, false);
+        },
+        () => fallBack(mine, text, true),
       );
     },
     stop,
@@ -174,7 +187,6 @@ export function createNaturalSpeaker({ local, useCloud, request, player, timeout
     dispose() {
       stop();
       local?.dispose();
-      player.close();
     },
   };
 }

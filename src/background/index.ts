@@ -2,7 +2,8 @@
 // It only connects modules to Chrome events. Every listener is added here at the top level,
 // because Chrome delivers the event that wakes a stopped worker only to those listeners.
 import { SUMMON_COMMAND } from '../shared/constants.ts';
-import type { ContentToWorkerMessage, PanelToWorkerMessage } from '../shared/messages.ts';
+import type { ContentToWorkerMessage, OffscreenToWorkerMessage, PanelToWorkerMessage } from '../shared/messages.ts';
+import { answerCache } from './answer-cache.ts';
 import { answerContacts } from './contacts.ts';
 import { answerNoteSubmit, answerRememberErrors, answerTakeSubmit } from './error-prints.ts';
 import { replaceDamagedRecord } from './governor-host.ts';
@@ -14,13 +15,13 @@ import { answerPageStart } from './page-start.ts';
 import { pushSettings } from './settings-push.ts';
 import { injectOpenTabs, summonTab } from './summon.ts';
 import { answerWatchEvent, checkLoadingTab, forgetTab, startDocument } from './tabs.ts';
-import { answerSpeak, answerVoiceStart, stopVoiceForTab } from './voice.ts';
+import { answerAudioEvent, answerSpeak, answerTestVoice, answerVoiceProblem, answerVoiceStart, stopSpeechForTab, stopVoiceForTab } from './voice.ts';
 
 /** Whether a message comes from one of this extension's own pages, such as the Caregiver_Panel, and not from a tab. */
 const fromExtensionPage = (sender: chrome.runtime.MessageSender): boolean =>
   sender.id === chrome.runtime.id && sender.url?.startsWith(chrome.runtime.getURL('')) === true;
 
-function route(message: ContentToWorkerMessage | PanelToWorkerMessage, sender: chrome.runtime.MessageSender): Promise<unknown> | undefined {
+function route(message: ContentToWorkerMessage | OffscreenToWorkerMessage | PanelToWorkerMessage, sender: chrome.runtime.MessageSender): Promise<unknown> | undefined {
   switch (message.type) {
     case 'test-helper':
       // Only the Caregiver_Panel may spend a Gemini request on the sample (21.4).
@@ -28,6 +29,8 @@ function route(message: ContentToWorkerMessage | PanelToWorkerMessage, sender: c
     case 'page-start':
       // A new document: the tab's typing and Speech_Bubble flags ended with the old one.
       startDocument(sender, message.pageKey).catch(logError);
+      // A new Page_Key in the tab ends its kept answers for the old one (task 23.10).
+      if (sender.tab?.id !== undefined && typeof message.pageKey === 'string') answerCache.pageSeen(sender.tab.id, message.pageKey);
       return answerPageStart();
     case 'watch-event':
       return answerWatchEvent(message, sender);
@@ -38,7 +41,7 @@ function route(message: ContentToWorkerMessage | PanelToWorkerMessage, sender: c
     case 'take-submit':
       return answerTakeSubmit(sender);
     case 'help-request':
-      return answerHelpRequest(message);
+      return answerHelpRequest(message, sender.tab?.id);
     case 'contacts':
       return answerContacts();
     // Voice questions come only from a tab, after the User's press (task 23.2).
@@ -49,6 +52,17 @@ function route(message: ContentToWorkerMessage | PanelToWorkerMessage, sender: c
     // The natural voice reads a tab's shown answer only (task 23.3).
     case 'speak':
       return sender.tab === undefined ? undefined : answerSpeak(message, sender);
+    case 'stop-speech':
+      return sender.tab === undefined ? undefined : stopSpeechForTab(sender.tab.id);
+    // The tab says that the natural voice did not start in time. It waits for the reply before it reads with its own voice (task 24.4).
+    case 'voice-problem':
+      return sender.tab === undefined ? undefined : answerVoiceProblem(message);
+    // Only the Caregiver_Panel may spend a Gemini speech request on the test sentence (task 24.4).
+    case 'test-voice':
+      return fromExtensionPage(sender) ? answerTestVoice() : undefined;
+    // The offscreen document tells when a sound ends. A tab cannot send it (task 24.1).
+    case 'audio-event':
+      return sender.tab === undefined ? answerAudioEvent(message, sender) : undefined;
     default:
       return undefined;
   }
@@ -67,7 +81,7 @@ chrome.runtime.onStartup.addListener(() => {
   replaceDamagedRecord().catch(logError);
 });
 
-chrome.runtime.onMessage.addListener((message: ContentToWorkerMessage | PanelToWorkerMessage, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message: ContentToWorkerMessage | OffscreenToWorkerMessage | PanelToWorkerMessage, sender, sendResponse) => {
   const reply = route(message, sender);
   if (!reply) return false;
   reply.then(sendResponse, (error: unknown) => {
@@ -108,9 +122,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   forgetTab(tabId).catch(logError);
   forgetLookalikeTab(tabId).catch(logError);
   stopVoiceForTab(tabId, true).catch(logError);
+  stopSpeechForTab(tabId).catch(logError);
+  answerCache.forgetTab(tabId);
 });
 
 // Chrome replaces a tab with another one when it swaps in a Page that it loaded out of sight.
 chrome.tabs.onReplaced.addListener((_addedTabId, removedTabId) => {
   forgetTab(removedTabId).catch(logError);
+  answerCache.forgetTab(removedTabId);
 });

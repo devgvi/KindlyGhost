@@ -2099,6 +2099,191 @@
         "executionId": "43e737f6-5833-4527-9061-6471aac5d3d8",
         "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
         "timestamp": 1795041139648
+      },
+      {
+        "executionId": "53560d3e-cd3b-432f-b920-1d28ba222ed7",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795081162048
+      },
+      {
+        "executionId": "69b5ce84-443b-4df6-8dfc-9e4deac81115",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795092636910
+      },
+      {
+        "executionId": "81a9d2b2-7387-4f11-b464-b5e237b5359a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795095461850
+      },
+      {
+        "executionId": "fe6c1d8f-783a-43ae-9b6f-e5898bb346a5",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795097912134
+      }
+    ],
+    "23.7 Stop made-up answers and lost targets": [
+      {
+        "executionId": "53560d3e-cd3b-432f-b920-1d28ba222ed7",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795080679223
+      },
+      {
+        "executionId": "53560d3e-cd3b-432f-b920-1d28ba222ed7",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795080682497
+      },
+      {
+        "executionId": "53560d3e-cd3b-432f-b920-1d28ba222ed7",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795081161998
+      }
+    ],
+    "23.8 Make the evidence check fair, and never show an error for a rejected answer": [
+      {
+        "executionId": "69b5ce84-443b-4df6-8dfc-9e4deac81115",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795092257836
+      },
+      {
+        "executionId": "69b5ce84-443b-4df6-8dfc-9e4deac81115",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795092261049
+      },
+      {
+        "executionId": "69b5ce84-443b-4df6-8dfc-9e4deac81115",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795092636814
+      }
+    ],
+    "23.9 Fix the four problems from the third evidence run": [
+      {
+        "executionId": "81a9d2b2-7387-4f11-b464-b5e237b5359a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795094825987
+      },
+      {
+        "executionId": "81a9d2b2-7387-4f11-b464-b5e237b5359a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795094829349
+      },
+      {
+        "executionId": "81a9d2b2-7387-4f11-b464-b5e237b5359a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795095461752
+      }
+    ],
+    "23.10 Make a busy Gemini cost seconds, not the whole time limit": [
+      {
+        "executionId": "fe6c1d8f-783a-43ae-9b6f-e5898bb346a5",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795097114416
+      },
+      {
+        "executionId": "fe6c1d8f-783a-43ae-9b6f-e5898bb346a5",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795097117729
+      },
+      {
+        "executionId": "fe6c1d8f-783a-43ae-9b6f-e5898bb346a5",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795097912034
+      }
+    ],
+    "24.1 Play the Gemini voice from the offscreen document, and read each text once": [
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795098923123
+      },
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795098926681
+      },
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795099888850
+      }
+    ],
+    "24.2 Don't describe a banner or box that the User can't see": [
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795098923325
+      },
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795099889147
+      },
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795100428205
+      }
+    ],
+    "24.3 Make the AI on this computer testable, and say exactly what is missing": [
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795098923425
+      },
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795100428353
+      },
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795100989405
+      }
+    ],
+    "24. Fixes from the first real use on lemonde.fr": [
+      {
+        "executionId": "a2aaaede-df2c-44a4-8af6-6ef0aa70b6ea",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795100989496
+      },
+      {
+        "executionId": "2dd3f6ae-3515-4037-b964-7153eb2ba19a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795102834419
+      }
+    ],
+    "24.4 Make the Gemini voice play after the keyboard shortcut, with a button that shows why it fails": [
+      {
+        "executionId": "2dd3f6ae-3515-4037-b964-7153eb2ba19a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795101528826
+      },
+      {
+        "executionId": "2dd3f6ae-3515-4037-b964-7153eb2ba19a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795101532451
+      },
+      {
+        "executionId": "2dd3f6ae-3515-4037-b964-7153eb2ba19a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795102342958
+      }
+    ],
+    "24.5 Say the truth about \"unavailable\", and try the local AI the way people get it working": [
+      {
+        "executionId": "2dd3f6ae-3515-4037-b964-7153eb2ba19a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795101528964
+      },
+      {
+        "executionId": "2dd3f6ae-3515-4037-b964-7153eb2ba19a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795102344085
+      },
+      {
+        "executionId": "2dd3f6ae-3515-4037-b964-7153eb2ba19a",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795102834254
       }
     ]
   }

@@ -23,16 +23,17 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from '@playwright/test';
 import { build } from 'vite';
-import { answerGrade } from '../src/helper/answers.ts';
+import { answerGrade, checkAnswer, closestOutlineText } from '../src/helper/answers.ts';
 import { GEMINI_ORIGIN } from '../src/helper/cloud-endpoint.ts';
-import { cloudProblemOf } from '../src/helper/cloud-problem.ts';
+import { cloudProblemOf, isSlowProblem } from '../src/helper/cloud-problem.ts';
 import { makeCloudProvider } from '../src/helper/cloud-run.ts';
-import { groundTarget } from '../src/helper/grounding.ts';
-import type { ModelProvider } from '../src/helper/provider.ts';
+import { groundTarget, targetFromQuote } from '../src/helper/grounding.ts';
+import type { ModelProvider, QuestionAnswer } from '../src/helper/provider.ts';
 import { helpDeadline, runChain } from '../src/helper/run-chain.ts';
 import { OUTLINE_MAX_CHARS_CLOUD } from '../src/shared/constants.ts';
 import { cleanQuestion } from '../src/shared/redact.ts';
 import type { PageOutline } from '../src/shared/types.ts';
+import { ANSWER_NOTE_TEXT, QUESTION_BUSY_MESSAGE } from '../src/ui/text.ts';
 import { parseSites, scoreAnswer, totalScores, type AnswerScore, type Expectation, type SiteEntry } from './real-sites-score.ts';
 
 const QUESTIONS = [
@@ -148,6 +149,16 @@ function outlineCounts(outline: PageOutline): string {
 interface Tally {
   kept: number;
   rewrites: number;
+  /** Raw answers, first or retry, that the evidence check turned down (task 23.8). */
+  evidenceRejections: number;
+  /** Answers that became "I can't find that on this page." after a failed retry (task 23.8). */
+  unchecked: number;
+  /** Question answers kept above AI_GRADE_TOLERANCE, within AI_GRADE_LIMIT_QUESTION, with the "kept" note (task 23.9). */
+  keptAbove: number;
+  /** Question answers too hard even for AI_GRADE_LIMIT_QUESTION, which became "I can't find that on this page." (task 23.9). */
+  tooHard: number;
+  /** Questions with no answer because Gemini was slow or busy every time, shown with QUESTION_BUSY_MESSAGE (task 23.9). */
+  slow: number;
   rejections: Map<string, number>;
   times: number[];
   scores: AnswerScore[];
@@ -162,6 +173,23 @@ function reasonOf(error: unknown): string {
   return problem.kind;
 }
 
+/**
+ * For each raw answer that the evidence check turned down (task 23.8), its evidence and the
+ * outline text that shares the longest run of words with it, so the cause can be seen.
+ */
+function printRejectedEvidence(raws: readonly unknown[], outline: PageOutline, tally: Tally): void {
+  for (const [index, raw] of raws.entries()) {
+    const check = checkAnswer('question', raw, outline);
+    if (check.ok || check.problem !== 'evidence') continue;
+    tally.evidenceRejections += 1;
+    const evidence = (raw as QuestionAnswer).evidence;
+    const closest = closestOutlineText(evidence, outline);
+    console.log(`  Evidence check turned down ${index === 0 ? 'the first answer' : 'the retry'}:`);
+    console.log(`    Evidence: ${JSON.stringify(evidence)}`);
+    console.log(`    Closest outline text: ${closest === null ? 'none shares a word' : `${JSON.stringify(closest.text)} (${closest.words} words in a row)`}`);
+  }
+}
+
 async function ask(
   provider: ModelProvider,
   readModel: () => string,
@@ -173,29 +201,50 @@ async function ask(
 ): Promise<void> {
   await spaceCalls();
   let lastError: unknown;
+  // Each raw answer, so a quote that the evidence check turned down can be shown (task 23.8).
+  const raws: unknown[] = [];
+  const noting: ModelProvider = {
+    ...provider,
+    run: async (...args) => {
+      const raw = await provider.run(...args);
+      raws.push(raw);
+      return raw;
+    },
+  };
   const startedAt = performance.now();
-  const result = await runChain('question', outline, [provider], helpDeadline(Date.now()), (_name, error) => {
+  const result = await runChain('question', outline, [noting], helpDeadline(Date.now()), (_name, error) => {
     lastError = error;
   }, { question: cleanQuestion(question), history: [] });
   const ms = Math.round(performance.now() - startedAt);
   tally.times.push(ms);
   console.log(`  Site: ${site}`);
   console.log(`  Question: ${question}`);
+  printRejectedEvidence(raws, outline, tally);
   if (result === null) {
     const reason = reasonOf(lastError);
     tally.rejections.set(reason, (tally.rejections.get(reason) ?? 0) + 1);
     console.log(`  No answer: ${reason}`);
+    // What the bubble says for this, as the extension shows it (task 23.9).
+    if (isSlowProblem(cloudProblemOf(lastError))) {
+      tally.slow += 1;
+      console.log(`  Bubble says: ${QUESTION_BUSY_MESSAGE}`);
+    }
     tally.scores.push(scoreAnswer(question, null, null, expectation));
   } else {
     tally.kept += 1;
     if (result.note === 'simpler') tally.rewrites += 1;
-    const target = groundTarget(result.answer.target, outline);
+    const target = groundTarget(targetFromQuote(result.answer.answer, result.answer.target, outline), outline);
     const grade = answerGrade(result.answer.answer, outline);
     const rewrite = result.note === 'simpler' ? 'yes' : result.note === 'kept' ? 'no, the first answer was kept within the tolerance' : 'no';
-    console.log(`  Answer: ${result.answer.answer}`);
+    if (result.unchecked === true) tally.unchecked += 1;
+    if (result.hardGrade === 'kept') tally.keptAbove += 1;
+    if (result.hardGrade === 'too-hard') tally.tooHard += 1;
+    console.log(`  Answer: ${result.answer.answer}${result.unchecked === true ? " (couldn't check)" : ''}`);
     console.log(`  Target: ${target === null ? 'none' : target.label === '' ? '(no label)' : target.label}`);
     console.log(`  Reading grade: ${grade === null ? 'unknown' : grade.toFixed(1)}`);
     console.log(`  Rewrite: ${rewrite}`);
+    if (result.hardGrade === 'kept') console.log(`  Kept above the tolerance: ${ANSWER_NOTE_TEXT.kept.cloud}`);
+    if (result.hardGrade === 'too-hard') console.log('  Too hard to read even after the rewrite, so the answer is "I can\'t find that on this page."');
     console.log(`  Model: ${readModel()}`);
     const score = scoreAnswer(question, result.answer.answer, target?.label ?? null, expectation);
     tally.scores.push(score);
@@ -223,10 +272,10 @@ async function main(): Promise<void> {
   // The same provider, noting which Gemini model answered.
   const provider: ModelProvider = {
     name: cloud.name,
-    run: (task, outline, signal, _onModel, question) => cloud.run(task, outline, signal, (id) => (model = id), question),
+    run: (task, outline, signal, _onModel, question, accept) => cloud.run(task, outline, signal, (id) => (model = id), question, accept),
     rewrite: (task, answer, grade, signal) => cloud.rewrite?.(task, answer, grade, signal, (id) => (model = id)) ?? Promise.reject(new Error('NoRewrite')),
   };
-  const tally: Tally = { kept: 0, rewrites: 0, rejections: new Map(), times: [], scores: [] };
+  const tally: Tally = { kept: 0, rewrites: 0, evidenceRejections: 0, unchecked: 0, keptAbove: 0, tooHard: 0, slow: 0, rejections: new Map(), times: [], scores: [] };
 
   console.log(options.outlineOnly ? 'Real-site outline check (nothing is sent to Google)' : 'Real-site question check with Gemini');
   // The full Chromium build, as in tests/e2e/fixtures.ts, which the e2e setup installs.
@@ -270,7 +319,12 @@ async function main(): Promise<void> {
   console.log(`  Questions asked: ${asked}`);
   console.log(`  Answers kept: ${tally.kept}`);
   console.log(`  Rewrites: ${tally.rewrites}`);
+  console.log(`  Quotes turned down by the evidence check: ${tally.evidenceRejections}`);
+  console.log(`  "I can't find that" after a failed retry (couldn't check): ${tally.unchecked}`);
+  console.log(`  Kept above the tolerance, with the note: ${tally.keptAbove}`);
+  console.log(`  "I can't find that" because the words were too hard: ${tally.tooHard}`);
   console.log(`  No answer: ${asked - tally.kept}`);
+  console.log(`    "${QUESTION_BUSY_MESSAGE}" shown: ${tally.slow}`);
   for (const [reason, count] of [...tally.rejections.entries()].sort((a, b) => b[1] - a[1])) console.log(`    ${reason}: ${count}`);
   console.log(`  Average time: ${average} ms`);
 

@@ -255,12 +255,13 @@ describe('buildOutline', () => {
         selector: '#wall',
         text: 'Your privacy We use cookies.',
         cookie: true,
+        visible: true,
         buttons: [
           { selector: '#accept', label: 'Accept all' },
           { selector: '#reject', label: 'Reject all' },
         ],
       },
-      { selector: '#ask', text: 'Stay signed in?', cookie: false, buttons: [{ selector: '#stay', label: 'Stay', submit: true }] },
+      { selector: '#ask', text: 'Stay signed in?', cookie: false, visible: true, buttons: [{ selector: '#stay', label: 'Stay', submit: true }] },
     ]);
     expect(outline.headings).toEqual([{ level: 1, text: 'News' }]);
     expect(outline.forms).toEqual([{ selector: '#ask > form', fields: [], buttons: [{ selector: '#stay', label: 'Stay', submit: true }] }]);
@@ -274,8 +275,8 @@ describe('buildOutline', () => {
       <div id="banner" style="position: fixed"><p>We use cookies.</p><button id="ok">Accept all</button></div>
       <div id="promo" style="position: fixed"><p>We use cookies to show deals.</p><button id="shop">Shop</button></div>`);
     expect(outline.dialogs).toEqual([
-      { selector: '#chat', text: 'We track chats with your consent.', cookie: false, widget: true, buttons: [{ selector: '#ask', label: 'Ask Hiring Assistant' }] },
-      { selector: '#banner', text: 'We use cookies.', cookie: true, buttons: [{ selector: '#ok', label: 'Accept all' }] },
+      { selector: '#chat', text: 'We track chats with your consent.', cookie: false, widget: true, visible: true, buttons: [{ selector: '#ask', label: 'Ask Hiring Assistant' }] },
+      { selector: '#banner', text: 'We use cookies.', cookie: true, visible: true, buttons: [{ selector: '#ok', label: 'Accept all' }] },
     ]);
     expect(outline.buttons).toEqual([{ selector: '#shop', label: 'Shop' }]);
   });

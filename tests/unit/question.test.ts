@@ -32,12 +32,12 @@ const answering = (answer: unknown) => ({ name: 'on-device' as const, run: async
 
 describe('the Helper side', () => {
   it('drops a target that is not an outline selector, and keeps one that is, with its label and Safety_Note (5.11)', async () => {
-    const stray = await answerHelp(ask(), { status: 'ready', chain: [answering({ answer: 'Press the button.', target: '#nowhere' })] });
+    const stray = await answerHelp(ask(), { status: 'ready', chain: [answering({ answer: 'Press the button.', target: '#nowhere', evidence: 'Pay now' })] });
     expect(stray).toMatchObject({ ok: true, task: 'question', answer: 'Press the button.' });
     expect('target' in stray).toBe(false);
-    const card = await answerHelp(ask(), { status: 'ready', chain: [answering({ answer: 'Type it in the box.', target: '#card' })] });
+    const card = await answerHelp(ask(), { status: 'ready', chain: [answering({ answer: 'Type it in the box.', target: '#card', evidence: 'Card number' })] });
     expect(card).toMatchObject({ target: { selector: '#card', label: 'Card number', safetyNote: SAFETY_NOTES.payment } });
-    const dialog = await answerHelp(ask(), { status: 'ready', chain: [answering({ answer: 'Read the cookie message.', target: '#cookies' })] });
+    const dialog = await answerHelp(ask(), { status: 'ready', chain: [answering({ answer: 'Read the cookie message.', target: '#cookies', evidence: 'We use cookies.' })] });
     expect(dialog).toMatchObject({ target: { selector: '#cookies', label: '' } });
   });
 
@@ -45,11 +45,11 @@ describe('the Helper side', () => {
     const result = await answerHelp(ask(), { status: 'cannot run', chain: [localFallback] });
     expect(result).toMatchObject({ ok: true, task: 'question', answer: FALLBACK_QUESTION, answeredBy: 'local-fallback' });
     expect(FALLBACK_QUESTION).toBe('I can answer questions when Gemini or the AI on this computer is on. You can turn one on in Kindly Ghost settings.');
-    expect(checkAnswer('question', { answer: FALLBACK_QUESTION }, outline).ok).toBe(true);
+    expect(checkAnswer('question', { answer: FALLBACK_QUESTION, evidence: '' }, outline).ok).toBe(true);
   });
 
   it('rejects an answer with more than 3 sentences', () => {
-    expect(checkAnswer('question', { answer: 'One. Two. Three. Four.' }, outline)).toMatchObject({ ok: false, problem: 'sentence-count' });
+    expect(checkAnswer('question', { answer: 'One. Two. Three. Four.', evidence: 'Pay now' }, outline)).toMatchObject({ ok: false, problem: 'sentence-count' });
   });
 
   it('cleans a question: trimmed, numbers hidden, and at most QUESTION_MAX_CHARS long (6.2)', () => {
@@ -94,7 +94,7 @@ describe('the "Ask me" box', () => {
       help,
       pageKey: () => 'k',
       onHelpOutcome: (outcome) => {
-        if (outcome !== 'failed' && outcome.task === 'summary') bubble.show({ kind: 'summary', text: outcome.summary.text });
+        if (typeof outcome === 'object' && outcome.task === 'summary') bubble.show({ kind: 'summary', text: outcome.summary.text });
       },
     });
   });

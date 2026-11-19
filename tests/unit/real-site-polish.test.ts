@@ -61,7 +61,7 @@ describe('a rewrite that changes the meaning', () => {
     links: [{ selector: '#give', label: 'Donate', host: 'example.org' }],
   });
   /** Grade above PLAIN_GRADE_MAX but within AI_GRADE_TOLERANCE. */
-  const FIRST = { answer: 'Find information about pages using the "Search" box.', target: '#q' };
+  const FIRST = { answer: 'Find information about pages using the "Search" box.', target: '#q', evidence: 'Search' };
   const stub = (rewritten: unknown): ModelProvider & { rewrite: ReturnType<typeof vi.fn> } => ({
     name: 'cloud',
     run: vi.fn(async () => FIRST),
@@ -69,16 +69,16 @@ describe('a rewrite that changes the meaning', () => {
   });
 
   it('keeps the original when the rewrite moves the target', async () => {
-    const cloud = stub({ answer: 'Press "Donate".', target: '#give' });
+    const cloud = stub({ answer: 'Press "Donate".', target: '#give', evidence: 'Donate' });
     expect(await runChain('question', outline, [cloud], Date.now() + 10_000)).toEqual({ answer: FIRST, provider: 'cloud', note: 'kept' });
     expect(cloud.rewrite).toHaveBeenCalledOnce();
   });
 
   it('keeps the original when the rewrite drops a quoted label, and uses one that keeps both', async () => {
-    const dropped = { answer: 'Type in the box at the top.', target: '#q' };
+    const dropped = { answer: 'Type in the box at the top.', target: '#q', evidence: 'Search' };
     expect(keepsMeaning(FIRST, dropped)).toBe(false);
     expect(await runChain('question', outline, [stub(dropped)], Date.now() + 10_000)).toMatchObject({ answer: FIRST, note: 'kept' });
-    const same = { answer: 'Type in the "Search" box at the top.', target: '#q' };
+    const same = { answer: 'Type in the "Search" box at the top.', target: '#q', evidence: 'Search' };
     expect(await runChain('question', outline, [stub(same)], Date.now() + 10_000)).toEqual({ answer: same, provider: 'cloud', note: 'simpler' });
   });
 });

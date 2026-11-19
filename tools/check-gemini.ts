@@ -1,4 +1,4 @@
-// npm run check:gemini (tasks 22.3, 22.5, 22.7, and 22.8; Requirements 7.5, 7.7, 7.14). For the
+// npm run check:gemini (tasks 22.3, 22.5, 22.7, 22.8, and 23.10; Requirements 7.5, 7.7, 7.14). For the
 // main model and each backup model, in the order cloud.ts tries them (CLOUD_MODEL_ID, then
 // CLOUD_BACKUP_MODEL_IDS), it sends Gemini's generateContent the very body that
 // src/helper/cloud.ts sends (buildCloudRequest() in src/helper/cloud-request.ts: responseMimeType
@@ -6,12 +6,17 @@
 // and once with a large outline near OUTLINE_MAX_CHARS. It prints the size of each request body
 // in bytes, and for each call the time it took in ms, Google's HTTP status, its error.status and
 // error.message, and the start of the reply text. A 503 means that model is busy now. Compare the
-// times with CLOUD_TIMEOUT_MS, CLOUD_FIRST_ATTEMPT_MS, and CLOUD_ATTEMPT_SHARE. The key comes only from the GEMINI_API_KEY
+// times with CLOUD_TIMEOUT_MS and CLOUD_HEDGE_MS. First, for each outline, it makes one hedged call
+// through makeCloudProvider() in src/helper/cloud-run.ts, as the extension does, and prints each
+// model that it started, when, and how that request ended, then which model answered and the
+// whole time. The key comes only from the GEMINI_API_KEY
 // environment variable, goes only in the x-goog-api-key header, and is never printed. Nothing
 // from a real Page is sent: both outlines are written by hand.
 import { GEMINI_ORIGIN } from '../src/helper/cloud-endpoint.ts';
-import { googleSaid, tidySaid, SAID_MAX } from '../src/helper/cloud-problem.ts';
+import { cloudProblemOf, googleSaid, tidySaid, SAID_MAX } from '../src/helper/cloud-problem.ts';
 import { buildCloudRequest } from '../src/helper/cloud-request.ts';
+import { makeCloudProvider } from '../src/helper/cloud-run.ts';
+import { passes } from '../src/helper/run-chain.ts';
 import { SAMPLE_OUTLINE } from '../src/helper/sample-outline.ts';
 import { CLOUD_BACKUP_MODEL_IDS, CLOUD_MODEL_ID, OUTLINE_MAX_CHARS } from '../src/shared/constants.ts';
 import type { PageOutline } from '../src/shared/types.ts';
@@ -68,10 +73,50 @@ async function tryOne(key: string, model: string, body: string): Promise<void> {
   }
 }
 
+/**
+ * One hedged call, as the extension makes it (task 23.10). It watches fetch to print each model
+ * that the call started, when it started, and how its request ended.
+ */
+async function tryHedged(key: string, outline: PageOutline): Promise<void> {
+  const realFetch = globalThis.fetch;
+  const startedAt = performance.now();
+  const at = (): number => Math.round(performance.now() - startedAt);
+  const lines: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const model = String(input).match(/models\/([^:]+):/)?.[1] ?? '(unknown)';
+    const start = at();
+    try {
+      const response = await realFetch(input, init);
+      lines.push(`    ${model}: started at ${start} ms, HTTP ${response.status} at ${at()} ms`);
+      return response;
+    } catch (error) {
+      const name = error instanceof Error ? error.name : 'Error';
+      lines.push(`    ${model}: started at ${start} ms, ${name === 'AbortError' ? 'stopped' : name} at ${at()} ms`);
+      throw error;
+    }
+  };
+  const provider = makeCloudProvider({ readKey: () => Promise.resolve(key), url: endpoint });
+  let answered = '(none)';
+  let outcome: string;
+  try {
+    await provider.run('summary', outline, AbortSignal.timeout(TIMEOUT_MS), (model) => (answered = model), undefined, passes('summary', outline));
+    outcome = `answered by ${answered}`;
+  } catch (error) {
+    outcome = `no answer (${JSON.stringify(cloudProblemOf(error) ?? 'unknown')})`;
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const total = at();
+  await new Promise((resolve) => setTimeout(resolve, 100));          // lets the stopped requests report
+  for (const line of lines) console.log(line);
+  console.log(`    Result: ${outcome}, in ${total} ms`);
+}
+
 async function main(): Promise<void> {
+  const large = largeOutline();
   const bodies = [
-    { name: 'sample outline', body: JSON.stringify(buildCloudRequest('summary', SAMPLE_OUTLINE)) },
-    { name: `large outline (near ${OUTLINE_MAX_CHARS} characters)`, body: JSON.stringify(buildCloudRequest('summary', largeOutline())) },
+    { name: 'sample outline', outline: SAMPLE_OUTLINE, body: JSON.stringify(buildCloudRequest('summary', SAMPLE_OUTLINE)) },
+    { name: `large outline (near ${OUTLINE_MAX_CHARS} characters)`, outline: large, body: JSON.stringify(buildCloudRequest('summary', large)) },
   ];
   console.log('Gemini check, with the request body that src/helper/cloud.ts sends');
   for (const { name, body } of bodies) console.log(`  ${name}: ${Buffer.byteLength(body)} bytes`);
@@ -85,6 +130,11 @@ async function main(): Promise<void> {
     console.log('The key is sent only to Google and is never printed.');
     process.exitCode = 1;
     return;
+  }
+  for (const { name, outline } of bodies) {
+    console.log('');
+    console.log(`One hedged call, as the extension makes it, with the ${name}`);
+    await tryHedged(key, outline);
   }
   const models = [
     { model: CLOUD_MODEL_ID, role: 'main model' },

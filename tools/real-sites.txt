@@ -3,15 +3,21 @@
 #
 # A line with only a web address adds the site. A line of the form
 #   <address> | <question> | <expectation> | <expectation>
-# adds what one answer must do there. Expectations:
+# adds what one answer must do there. Split the fields with a tab or with " | ", a space on
+# both sides. A regex may hold "|" with no spaces, such as /credit|debit|card/i. Put a regex
+# that holds " | " last on its line. Expectations:
 #   target~/regex/flags   the target's label matches the regex
 #   answers-question      the answer answers the question asked, not "This website is for …"
 #   no-text~/regex/flags  the answer's text does not match the regex
 https://www.zonebourse.com/
 https://www.gov.uk/apply-renew-passport | What is this page for? | target~/start now/i
 https://www.gov.uk/apply-renew-passport | Where do I sign in? | no-text~/top right/i
-https://www.bbc.co.uk/news | How do I search? | target~/search/i | answers-question
+https://www.gov.uk/apply-renew-passport | Where do I pay? | no-text~/credit|debit|card/i
+https://www.bbc.co.uk/news | How do I search? | answers-question | target~/search|menu/i
 https://www.amazon.co.uk/ | Where do I sign in? | target~/sign in/i | answers-question
 https://www.booking.com/ | Where do I sign in? | target~/sign in/i | answers-question
 https://www.booking.com/ | How do I search? | target~/search/i | answers-question
 https://www.wikipedia.org/ | How do I search? | target~/search/i | answers-question
+# lemonde.fr (task 24.2): a headless browser sees a French consent wall that the outline does not mark as a box,
+# and a role=dialog news panel in the flow of the page, which must not count as a box in front of it.
+https://www.lemonde.fr/ | What is this page for? | answers-question

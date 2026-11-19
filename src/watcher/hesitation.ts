@@ -59,6 +59,63 @@ function isPinned(element: Element): boolean {
 }
 
 /**
+ * Whether the browser does layout for this document. Its root element then has a size. jsdom
+ * does no layout, so every size there is zero, and the size, viewport, and in-flow checks of a
+ * box are left out.
+ */
+function hasLayout(doc: Document): boolean {
+  const { width, height } = doc.documentElement.getBoundingClientRect();
+  return width > 0 || height > 0;
+}
+
+/**
+ * Whether the browser draws the box (task 24.2): it is not the Ghost_UI host, it is not
+ * `display: none`, `visibility: hidden`, or fully transparent (itself or an element around it),
+ * it and its ancestors are not `aria-hidden="true"` or `inert`, and it has a size.
+ */
+export function isRenderedBox(element: Element): boolean {
+  if (isGhostHost(element)) return false;
+  if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+  if (element.closest('[aria-hidden="true" i], [inert]') !== null) return false;
+  if (!hasLayout(element.ownerDocument)) return true;
+  const { width, height } = element.getBoundingClientRect();
+  return width > 0 && height > 0;
+}
+
+/**
+ * Whether the element is a dialog by its ARIA role only, and sits in the normal flow of the
+ * Page: nothing around it is fixed, sticky, or absolute. Such a box, like the "latest news"
+ * panel on lemonde.fr, is part of the Page and not in front of it (task 24.2). A dialog
+ * element is never in the flow in this sense, because the browser draws it as a box in front.
+ */
+function isInFlowRoleDialog(element: Element): boolean {
+  if (element.localName === 'dialog' || !hasLayout(element.ownerDocument)) return false;
+  if (!element.matches('[role~="dialog" i], [role~="alertdialog" i]')) return false;
+  for (let node: Element | null = element; node !== null; node = node.parentElement) {
+    const { position } = getComputedStyle(node);
+    if (position === 'fixed' || position === 'sticky' || position === 'absolute') return false;
+  }
+  return true;
+}
+
+/** Whether the box is rendered and in front of the Page: isRenderedBox(), and not an in-flow role dialog. */
+export function isBoxShown(element: Element): boolean {
+  return isRenderedBox(element) && !isInFlowRoleDialog(element);
+}
+
+/**
+ * What the User sees of a dialog, banner, or widget (task 24.2): `visible` when it is rendered,
+ * in front of the Page, and at least partly inside the viewport; `inline` when it is an
+ * in-flow box with a dialog role, whose text is ordinary Page text; and `hidden` otherwise,
+ * so that its text and buttons stay out of the outline.
+ */
+export function boxState(element: Element): 'visible' | 'inline' | 'hidden' {
+  if (!isRenderedBox(element)) return 'hidden';
+  if (isInFlowRoleDialog(element)) return 'inline';
+  return !hasLayout(element.ownerDocument) || isInViewport(element) ? 'visible' : 'hidden';
+}
+
+/**
  * The text that the element shows, with a space between the texts of its parts, so that words
  * in neighbouring elements, such as "Privacy" and "settings" in two spans, stay apart.
  */
@@ -82,7 +139,7 @@ export function* cookieBanners(doc: Document): Generator<Element, void, undefine
   for (const button of doc.querySelectorAll(BUTTON_SELECTOR)) {
     for (let element = button.parentElement; element !== null && !seen.has(element); element = element.parentElement) {
       seen.add(element);
-      if (isPinned(element) && matchesWordList(shownText(element), COOKIE_WORDS) && isShown(element)) yield element;
+      if (isPinned(element) && matchesWordList(shownText(element), COOKIE_WORDS) && isBoxShown(element)) yield element;
     }
   }
 }
@@ -127,7 +184,7 @@ function realForms(doc: Document): Map<HTMLFormElement | null, Element[]> {
  * form count together as one form.
  */
 function hasFormOrDialog(doc: Document, where: (element: Element) => boolean): boolean {
-  if (Array.from(doc.querySelectorAll(DIALOG_SELECTOR)).some((dialog) => isShown(dialog) && where(dialog))) return true;
+  if (Array.from(doc.querySelectorAll(DIALOG_SELECTOR)).some((dialog) => isBoxShown(dialog) && where(dialog))) return true;
   for (const [form, boxes] of realForms(doc)) {
     if ((form !== null && where(form)) || boxes.some(where)) return true;
   }

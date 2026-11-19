@@ -107,10 +107,63 @@ export const ON_DEVICE_STATUS_TEXT = {
   ready: 'The AI on this computer is ready.',
   'needs a download': 'The AI on this computer needs a download first.',
   downloading: 'The AI on this computer is downloading.',
-  'cannot run': "The AI can't run on this computer. I will use simple rules instead.",
+  'cannot run': "Chrome says it can't run the AI on this computer. I will use simple rules instead.",
 } as const;
 
 export const DOWNLOAD_LABEL = 'Download the AI';
+
+// What is missing, under the status line (task 24.3). One next step for each case. The facts
+// behind it are in docs/on-device-ai.md. "<version>" becomes the Chrome version, such as 120.
+export const DIAGNOSIS_TITLE = 'What I found on this computer';
+export const CHECK_AGAIN_LABEL = 'Check again';
+export const DIAGNOSIS_STEPS = {
+  'old-chrome': 'Your Chrome is version <version>. The AI needs version 138 or newer. Update Chrome, then check again.',
+  missing:
+    "Your Chrome doesn't have the AI turned on. Type each of these two addresses in the address bar and choose \"Enabled\". Then restart Chrome.",
+  // Chrome's answer "unavailable" does not say why, so this never names a cause (task 24.5).
+  unavailable: "Chrome says it can't run the AI here. That may not be true for your computer.",
+  downloadable: 'The AI is not on this computer yet. Click "Download the AI" to get it.',
+  downloading: 'The AI is downloading now. This can take a while. You can keep using Chrome, and click "Check again" later.',
+  available: 'The AI is ready. Click "Try just the AI on this computer" to see it work.',
+  error: "I couldn't check the AI. Restart Chrome, then click \"Check again\".",
+} as const;
+/** After the two addresses, when Chrome has no AI. */
+export const MISSING_AFTER = 'After Chrome restarts, come back here and click "Check again".';
+
+// When Chrome says "unavailable" (task 24.5). Chrome's own pages say only that the device or the
+// options are not supported. The two flags and the component step come from the community
+// instructions in docs/on-device-ai.md, not from Chrome's current pages. Step 1 and step 2 show
+// an address with a "Copy" button under them, because Chrome blocks links to its own pages.
+export const UNAVAILABLE_STEPS = [
+  'Copy the first address below. Paste it in the address bar and press Enter. Set it to "Enabled BypassPerfRequirement".',
+  'Copy the second address below. Paste it in the address bar and press Enter. Set it to "Enabled".',
+  'Restart Chrome. The flags page has a "Relaunch" button.',
+  'Type "chrome://components" in the address bar. Find "Optimization Guide On Device Model" and click "Check for update".',
+  'Come back to this page and click "Check again".',
+] as const;
+export const UNAVAILABLE_AFTER = "If it still says this, it's OK to stop. I will use simple rules instead.";
+/** Chrome's own list. It is shown on its own line and never as the cause. */
+export const STATED_NEEDS =
+  "Chrome's stated needs: 22 gigabytes of free space on your drive. It also lists a graphics chip with more than 4 gigabytes of memory. Or it lists 16 gigabytes of memory and 4 processor cores.";
+export const STATED_NEEDS_NOTE = "I can't tell if any of these is the problem.";
+
+/** The "Copy it" buttons next to the two addresses. The name says which address, and starts with the visible word. */
+export const COPY_LABEL = 'Copy it';
+export const COPY_NAMES = ['Copy it: the first address', 'Copy it: the second address'] as const;
+export const COPIED_MESSAGE = 'Copied it.';
+export const COPY_FAILED = "I couldn't copy it. You can select the address and copy it yourself.";
+
+/** The "Details" box for a helper (task 24.3). Its labels are the raw names, in ./diagnosis.ts. */
+export const DETAILS_SUMMARY = 'Details for a helper';
+export const DETAILS_VALUES = {
+  found: 'found',
+  absent: 'not found',
+  unknown: 'not known',
+  none: 'no answer',
+  threw: 'the error was <error>',
+  english: 'the English options',
+  plain: 'no options',
+} as const;
 
 /** Download progress (7.9). "<percent>" becomes a whole number from 0 to 100. */
 export const DOWNLOAD_PROGRESS = 'The download is <percent> percent done.';
@@ -141,6 +194,14 @@ export const TEST_ERRORS = {
   'on-device': "The AI on this computer didn't answer. You can try again later.",
   none: "I didn't get an answer. You can try again later.",
 } as const;
+/** What "Try just the AI on this computer" asks when this page says the AI is ready (task 24.5). An AI_Model prompt, with no page text. */
+export const TEST_DIRECT_PROMPT = 'Say hello in one short, friendly sentence.';
+/** "<answer>" becomes the AI's words. */
+export const TEST_DIRECT_ANSWER = 'The AI said: <answer>';
+/** "<error>" becomes the name of the error, such as NotSupportedError. */
+export const TEST_DIRECT_FAILED = "The AI didn't answer. The error was <error>. You can try again later.";
+/** After a failed "Try just the AI on this computer" when this page says the AI is ready, but the helper page could not use it (task 24.3). */
+export const TEST_NOT_THERE = 'The AI looks ready on this page, but I could not use it from my other page. Restart Chrome, then try again.';
 /**
  * After the reason Gemini didn't answer, in the "Try just Gemini online" result (22.3). The
  * reason itself says to check the key for errors 400, 401, and 403, and to try again after a
@@ -165,3 +226,51 @@ export const TALK_TO_ME_HINT = 'This works only with Gemini. Your recording goes
 
 /** Shown next to the checkbox when the microphone was not allowed. The setting stays off. */
 export const TALK_TO_ME_DENIED = 'The microphone was not allowed, so "Talk to me" stays off. You can try again and choose "Allow".';
+
+// Try the voice (task 24.4). The button sits next to "Read my words out loud" and shows what
+// each step of the Gemini voice did. "<...>" words become numbers or the browser's own words.
+
+export const TRY_VOICE_LABEL = 'Try the voice';
+export const TRY_VOICE_HINT = 'I ask Gemini to say a short sentence. Then I show what happened at each step.';
+export const TRY_VOICE_RUNNING = 'I am trying the voice now.';
+
+/** The name of each step, for the last line and for "Last problem". */
+export const VOICE_STEP_NAMES = {
+  request: 'step 1, the voice request',
+  offscreen: 'step 2, the sound page',
+  playback: 'step 3, the sound',
+  wait: 'the wait for the sound',
+} as const;
+
+/** One line for each thing that a step can report. */
+export const VOICE_TEST_LINES = {
+  requestOk: 'Step 1, the voice request: Google said <status> after <ms> milliseconds. It used the model <model> and the voice <voice>. The sound is <size> kilobytes.',
+  requestFailed: 'Step 1, the voice request: it failed after <ms> milliseconds. The reason is <reason>.',
+  offscreenCreated: 'Step 2, the sound page: I opened it now. Its reasons are <reasons>.',
+  offscreenThere: 'Step 2, the sound page: it was already open. Its reasons are <reasons>.',
+  offscreenFailed: 'Step 2, the sound page: I could not open it. The reason is <reason>.',
+  started: 'Step 3, the sound: it started after <ms> milliseconds.',
+  notStarted: 'Step 3, the sound: it did not start.',
+  ended: 'It ended. It played for <ms> milliseconds.',
+  notEnded: 'It did not end.',
+  playerElement: 'I used the player of the browser. It is <state>.',
+  playerBackup: 'I used my backup player. It is <state>.',
+  playerFirstError: 'The browser player said <error>. So I tried my backup player.',
+  playerError: 'The player said <error>.',
+  allWorks: 'The Gemini voice works.',
+  failed: 'The Gemini voice failed at <step>: <reason>.',
+} as const;
+
+/** The plain words for the reasons that have no message from the browser. */
+export const VOICE_REASONS = {
+  NoReply: 'the sound page did not answer',
+  NotEnded: 'the sound did not end in time',
+  NoKey: 'there is no Gemini key',
+  none: 'no reason was given',
+} as const;
+
+/** The last problem, under the button (task 24.4). "<step>" and "<reason>" are words, "<time>" is the time of day. */
+export const LAST_PROBLEM_NONE = 'Last problem: None';
+export const LAST_PROBLEM = 'Last problem: <step>: <reason>, at <time>.';
+/** The reason for a wait that ran out. It has no message from the browser. */
+export const VOICE_WAIT_REASON = 'the sound did not start in time, so the voice of this computer read';

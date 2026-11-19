@@ -32,10 +32,14 @@ export const HELPER_INSTRUCTIONS = [
   'Start each sentence with a capital letter.',
   'A box marked "widget" is a chat or help box.',
   'Never tell the person to press a button in a "widget" box to close a message.',
+  'Only talk about a box if the outline lists it as visible.',
 ].join('\n');
 
 /** The tags around the User's question in a question request (task 23.1). questionJson() writes every "<" as \u003c. */
 export const QUESTION_TAGS = { start: '<question>', end: '</question>' } as const;
+
+/** What an answer says when the outline does not show what the person asked for (task 23.7). Its evidence is empty. */
+export const CANT_FIND = "I can't find that on this page.";
 
 /** What to write for each task, sent after the outline in each request. */
 export const TASK_INSTRUCTIONS: Readonly<Record<HelpTask, string>> = {
@@ -92,8 +96,17 @@ export const TASK_INSTRUCTIONS: Readonly<Record<HelpTask, string>> = {
     'A link to donate or to support the website is not a way to pay.',
     'If they ask where to pay and the page only has such a link, say there is nothing to pay on this page.',
     'Then you can name the link, and say that giving is up to them.',
-    `If nothing on the page does what they asked, say so plainly, such as "I can't find that on this page."`,
+    `If nothing on the page does what they asked, say so plainly, such as "${CANT_FIND}"`,
     'Only say where to look if the page outline shows it.',
+    'In "evidence", copy a short quote from the outline that backs up your answer.',
+    'Try to keep the quote to 12 words or fewer, and match the outline word for word.',
+    'A quote is words copied from the page, such as a title, a heading, or a label.',
+    'Never put the names of the outline parts in the quote, such as required, label, type, or kind.',
+    'If they ask what they must fill in, the quote is the "label" of a box in the outline.',
+    'If no box must be filled in, leave the quote empty and say that nothing needs filling in.',
+    `Leave "evidence" empty only then, or when your answer is "${CANT_FIND}"`,
+    'Do not state a fact that the outline does not hold.',
+    'For example, do not say how to pay or what to use unless the outline says so.',
     'A button or link marked "header" is at the top of the page.',
     'Do not always tell them to ask someone.',
     'In "target", copy the "selector" of the one box, button, link, or message that answers the question.',
@@ -104,8 +117,22 @@ export const TASK_INSTRUCTIONS: Readonly<Record<HelpTask, string>> = {
     'Or on a page with a "Sign in" link, they may ask where to sign in.',
     'Then "answer" can be: Press "Sign in" at the top of the page.',
     'And "target" is the "selector" of that link.',
+    'Some pages keep their search inside a menu that is shut, so the outline has no search box.',
+    'If they ask how to search and the outline has a "Menu" button, tell them to press it.',
+    'Then copy that button\'s "label" as the "evidence", and put its "selector" in "target".',
   ].join('\n'),
 };
+
+/**
+ * Added after the question instructions in the one retry of an answer whose "evidence" was not in
+ * the outline (task 23.8). The request is otherwise the same as the first.
+ */
+export const EVIDENCE_RETRY = [
+  'Your quote in "evidence" was not found in the page outline.',
+  'Copy a short quote exactly as it appears in the outline.',
+  'Copy words from the page, not the names of the outline parts.',
+  `Or leave the quote empty and say "${CANT_FIND}"`,
+].join('\n');
 
 /** The Local_Fallback's answer to every question, since only an AI_Model can answer one (task 23.1). */
 export const FALLBACK_QUESTION = 'I can answer questions when Gemini or the AI on this computer is on. You can turn one on in Kindly Ghost settings.';
@@ -139,6 +166,8 @@ export const REWRITE_INSTRUCTIONS = [
   'Keep the same facts and the same target.',
   "Don't add new facts.",
   'Copy each "selector" and each quoted label letter for letter.',
+  'Copy the "evidence" letter for letter.',
+  'Keep the main long words of your answer, such as the name of the topic.',
 ].join('\n');
 
 /**
@@ -212,7 +241,7 @@ function formWantBody(want: FormWant): string {
 /** The `wants` sentence (4.5). */
 export function fallbackWants(want: FormWant | 'cookie' | 'dialog' | 'nothing'): string {
   if (want === 'cookie') return 'First, it wants you to choose an option in the cookie message.';
-  if (want === 'dialog') return 'First, it wants you to answer the box in front of the page.';
+  if (want === 'dialog') return 'First, it wants you to answer the box on this page.';
   if (want === 'nothing') return 'It does not need anything from you, so you only need to read it.';
   return `It ${formWantBody(want)}`;
 }

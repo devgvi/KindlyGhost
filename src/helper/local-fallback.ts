@@ -82,8 +82,13 @@ function formWant(outline: PageOutline, form: OutlineForm | null, purpose: PageP
   return { kind: 'check', button: button === null ? null : labelOf(button) };
 }
 
-/** The dialogs that are not chat or help widgets, which the Local_Fallback never names or steps on (task 21.5). */
-const realDialogs = (outline: PageOutline): PageOutline['dialogs'] => outline.dialogs.filter((dialog) => dialog.widget !== true);
+/**
+ * The dialogs that are not chat or help widgets, which the Local_Fallback never names or steps on
+ * (task 21.5), and that the outline does not mark as hidden. A box that the User can't see is
+ * never mentioned (task 24.2); buildOutline() lists only visible ones, each marked `visible`.
+ */
+const realDialogs = (outline: PageOutline): PageOutline['dialogs'] =>
+  outline.dialogs.filter((dialog) => dialog.widget !== true && dialog.visible !== false);
 
 /** Whether the Page has something to read: body text or a heading. */
 const hasReading = (outline: PageOutline): boolean => outline.text.length > 0 || outline.headings.length > 0;
@@ -173,7 +178,7 @@ export function fallbackSteps(outline: PageOutline): StepsAnswer {
 export const localFallback: ModelProvider = {
   name: 'local-fallback',
   run(task: HelpTask, outline: PageOutline): Promise<unknown> {
-    if (task === 'question') return Promise.resolve({ answer: FALLBACK_QUESTION });
+    if (task === 'question') return Promise.resolve({ answer: FALLBACK_QUESTION, evidence: '' });
     try {
       return Promise.resolve(task === 'summary' ? fallbackSummary(outline) : fallbackSteps(outline));
     } catch {

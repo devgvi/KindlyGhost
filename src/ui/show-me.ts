@@ -314,7 +314,7 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
     help.requestHelp('steps', 'accept').then(
       (outcome) => {
         if (bubble.state !== waiting) return;    // closed, or replaced by something newer
-        if (outcome !== 'failed' && outcome.task === 'steps') {
+        if (typeof outcome === 'object' && outcome.task === 'steps') {
           answeredBy = outcome.answeredBy;
           cloudProblem = outcome.cloudProblem;
           answerNote = outcome.answerNote;
@@ -328,7 +328,7 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
 
   return {
     showSummary(outcome) {
-      if (outcome !== 'failed' && outcome.task === 'summary') {
+      if (typeof outcome === 'object' && outcome.task === 'summary') {
         const { text, safetyNote } = outcome.summary;
         bubble.show({
           kind: 'summary',

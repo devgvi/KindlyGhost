@@ -6,17 +6,28 @@
 // button calls `LanguageModel.create()` from its click so Chrome sees the user activation.
 // Tabs get Model_Location through toTabSettings(), never the key.
 import { cloudProblemOf } from '../helper/cloud-problem.ts';
-import { statusFromAvailability, type Availability } from '../helper/on-device.ts';
+import { statusFromAvailability } from '../helper/on-device.ts';
+import { optionsFor, type Availability, type OptionsChoice, type Reading } from '../helper/prompt-api.ts';
 import { validateSetting } from '../shared/settings.ts';
 import type { CloudProblem, TestHelperMessage, TestHelperReply } from '../shared/messages.ts';
 import type { ModelLocation, OnDeviceStatus, Settings } from '../shared/types.ts';
 import { answeredByText, cloudProblemText, isBusy, isKeyProblem } from '../ui/answered-by.ts';
+import { DETAILS_LABELS, FLAG_ADDRESSES, diagnose, readFacts, type DiagnosisKind, type Facts } from './diagnosis.ts';
 import type { Persist } from './panel.ts';
 import {
+  CHECK_AGAIN_LABEL,
   CLOUD_CANCEL_LABEL,
   CLOUD_CONFIRM_LABEL,
   CLOUD_CONSENT_TEXT,
   CLOUD_DIALOG_TITLE,
+  COPIED_MESSAGE,
+  COPY_FAILED,
+  COPY_LABEL,
+  COPY_NAMES,
+  DETAILS_SUMMARY,
+  DETAILS_VALUES,
+  DIAGNOSIS_STEPS,
+  DIAGNOSIS_TITLE,
   DOWNLOAD_FAILED,
   DOWNLOAD_LABEL,
   DOWNLOAD_PROGRESS,
@@ -24,18 +35,25 @@ import {
   KEY_LINK_TEXT,
   KEY_STATUS,
   MODEL_LABELS,
+  MISSING_AFTER,
   MODEL_LEGEND,
   NEED_KEY_MESSAGE,
   ON_DEVICE_STATUS_TEXT,
   REMOVE_KEY_LABEL,
   SAVE_KEY_LABEL,
   SECTION_TITLES,
+  STATED_NEEDS,
+  STATED_NEEDS_NOTE,
   TEST_CLOUD_HINT,
+  TEST_DIRECT_ANSWER,
+  TEST_DIRECT_FAILED,
+  TEST_DIRECT_PROMPT,
   TEST_ERRORS,
   TEST_HELPER_HINT,
   TEST_HELPER_LABEL,
   TEST_ONLY_LABELS,
   TEST_MODEL,
+  TEST_NOT_THERE,
   TEST_NOTE_HINTS,
   TEST_REJECTED_HINT,
   TEST_RUNNING,
@@ -43,6 +61,8 @@ import {
   TALK_TO_ME_DENIED,
   TALK_TO_ME_HINT,
   TALK_TO_ME_LABEL,
+  UNAVAILABLE_AFTER,
+  UNAVAILABLE_STEPS,
 } from './text.ts';
 
 export const KEY_PAGE_URL = 'https://aistudio.google.com/apikey';
@@ -57,21 +77,54 @@ interface DownloadMonitor {
 
 /** The part of the Prompt API's `LanguageModel` global that the panel uses. */
 export interface PanelLanguageModel {
-  availability(): Promise<Availability>;
-  create(options: { monitor(monitor: DownloadMonitor): void }): Promise<{ destroy?(): void }>;
+  availability(options?: unknown): Promise<Availability>;
+  create(options: {
+    monitor?(monitor: DownloadMonitor): void;
+    signal?: AbortSignal;
+    expectedInputs?: unknown;
+    expectedOutputs?: unknown;
+  }): Promise<{ destroy?(): void; prompt?(input: string, options?: { signal?: AbortSignal; expectedInputs?: unknown; expectedOutputs?: unknown }): Promise<string> }>;
+}
+
+/** How long the page's own test prompt may run. */
+const DIRECT_TIMEOUT_MS = 30_000;
+
+/** What the page's own test prompt found. */
+type DirectResult = { ok: true; answer: string; ms: number } | { ok: false; error: string; ms: number };
+
+const errorName = (error: unknown): string => {
+  const name = (error as { name?: unknown } | null)?.name;
+  return typeof name === 'string' && name !== '' ? name : 'Error';
+};
+
+/** Copies text with the clipboard. A page with no clipboard, or a refusal, gives false. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const languageModel = (): PanelLanguageModel | undefined =>
   (globalThis as { LanguageModel?: PanelLanguageModel }).LanguageModel;
 
-/** The On_Device_Status now. No `LanguageModel`, or a failed check, means it cannot run. */
-async function onDeviceStatus(): Promise<OnDeviceStatus> {
-  const api = languageModel();
-  if (api === undefined) return statusFromAvailability(undefined);
+/** The On_Device_Status for what this page found. An old Chrome, no `LanguageModel`, or a failed check means it cannot run. */
+function statusOf(facts: Facts): OnDeviceStatus {
+  const kind = diagnose(facts);
+  return statusFromAvailability(kind === 'available' || kind === 'downloadable' || kind === 'downloading' ? kind : undefined);
+}
+
+/**
+ * Saves the status for the service worker, which has no other way to learn it (task 24.3). The
+ * service worker also asks the offscreen document itself, so a failed save changes nothing.
+ */
+function saveStatus(status: OnDeviceStatus): void {
   try {
-    return statusFromAvailability(await api.availability());
+    void chrome.storage?.session?.set({ onDeviceStatus: status })?.catch(() => undefined);
   } catch {
-    return statusFromAvailability(undefined);
+    // nothing to do: the service worker asks again
   }
 }
 
@@ -359,12 +412,24 @@ export function aiSection(doc: Document, settings: Settings, status: HTMLElement
   const download = button(doc, DOWNLOAD_LABEL);
   download.hidden = true;
 
+  const diagnosis = diagnosisPart(doc, () => void refresh());
+
+  /** What the last check found. The download and the test prompt use its options (task 24.5). */
+  let lastFacts: Facts | undefined;
+  const optionsNow = (): OptionsChoice => lastFacts?.options ?? 'english';
+
   const showStatus = (current: OnDeviceStatus, failed = false): void => {
     download.hidden = current !== 'needs a download';
     deviceStatus.textContent = failed && current === 'needs a download' ? DOWNLOAD_FAILED : ON_DEVICE_STATUS_TEXT[current];
   };
-  const refresh = async (afterDownload = false): Promise<void> => {
-    showStatus(await onDeviceStatus(), afterDownload);
+  const refresh = async (afterDownload = false): Promise<Facts> => {
+    const facts = await readFacts();
+    lastFacts = facts;
+    const current = statusOf(facts);
+    showStatus(current, afterDownload);
+    diagnosis.show(facts);
+    saveStatus(current);
+    return facts;
   };
 
   download.addEventListener('click', () => {
@@ -392,6 +457,7 @@ export function aiSection(doc: Document, settings: Settings, status: HTMLElement
         monitor(monitor) {
           monitor.addEventListener('downloadprogress', (event) => progress(event.loaded));
         },
+        ...optionsFor(optionsNow()),
       })
       .then(
         async (session) => {
@@ -399,15 +465,160 @@ export function aiSection(doc: Document, settings: Settings, status: HTMLElement
           await refresh(true);
         },
         async () => {
-          showStatus(await onDeviceStatus());
+          await refresh();
           deviceStatus.textContent = DOWNLOAD_FAILED;
         },
       );
   });
 
-  section.append(heading, fieldset, keyField, talk.part, deviceStatus, download, dialog, testHelperPart(doc));
+  /**
+   * A real prompt from this page, with the same options as the download (task 24.5). Undefined
+   * when this page does not see the AI as ready, so the helper path runs instead.
+   */
+  const direct = async (): Promise<DirectResult | undefined> => {
+    const api = languageModel();
+    if (api === undefined || lastFacts?.availability !== 'available') return undefined;
+    const startedAt = Date.now();
+    const options = optionsFor(optionsNow());
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DIRECT_TIMEOUT_MS);
+    let session: Awaited<ReturnType<PanelLanguageModel['create']>> | undefined;
+    try {
+      session = await api.create({ signal: controller.signal, ...options });
+      if (session?.prompt === undefined) throw new TypeError('No prompt');
+      const answer = await session.prompt(TEST_DIRECT_PROMPT, { signal: controller.signal, ...options });
+      return { ok: true, answer: String(answer).trim(), ms: Date.now() - startedAt };
+    } catch (error) {
+      return { ok: false, error: errorName(error), ms: Date.now() - startedAt };
+    } finally {
+      clearTimeout(timer);
+      try {
+        session?.destroy?.();
+      } catch {
+        // nothing to do
+      }
+    }
+  };
+
+  section.append(heading, fieldset, keyField, talk.part, deviceStatus, download, diagnosis.part, dialog, testHelperPart(doc, { step: diagnosis.step, check: refresh, direct }));
   void refresh();
   return section;
+}
+
+/** One line for one `availability()` result in the "Details" box. */
+function readingText(reading: Reading): string {
+  if (reading.value === 'error') return reading.error === undefined ? DETAILS_VALUES.none : DETAILS_VALUES.threw.replace('<error>', reading.error);
+  return reading.value === 'missing' ? DETAILS_VALUES.none : reading.value;
+}
+
+/** The words in the "Details" box: the Chrome version, and both `availability()` results with any error. */
+function detailLines(facts: Facts): string[] {
+  const version = facts.chromeMajor === undefined ? DETAILS_VALUES.unknown : String(facts.chromeMajor);
+  return [
+    `${DETAILS_LABELS.chrome}: ${version}`,
+    `${DETAILS_LABELS.api}: ${facts.hasLanguageModel ? DETAILS_VALUES.found : DETAILS_VALUES.absent}`,
+    `${DETAILS_LABELS.withOptions}: ${readingText(facts.readings.withOptions)}`,
+    `${DETAILS_LABELS.withoutOptions}: ${readingText(facts.readings.withoutOptions)}`,
+    `${DETAILS_LABELS.used}: ${facts.options === 'english' ? DETAILS_VALUES.english : DETAILS_VALUES.plain}`,
+    `${DETAILS_LABELS.browser}: ${facts.userAgent === '' ? DETAILS_VALUES.unknown : facts.userAgent}`,
+  ];
+}
+
+/** The one next step for a case. Empty for a case with nothing to do. */
+export function diagnosisStep(kind: DiagnosisKind, facts: Facts): string {
+  return DIAGNOSIS_STEPS[kind].replace('<version>', String(facts.chromeMajor ?? ''));
+}
+
+/**
+ * The diagnosis under the status line (task 24.3, 24.5): one next step in plain words, a "Check
+ * again" button, and a "Details" box with the raw facts for a helper. When `LanguageModel` is
+ * missing it shows the two flag addresses, each with a "Copy" button. When Chrome says
+ * "unavailable" it shows numbered steps with the same two addresses inside steps 1 and 2, and
+ * "Chrome's stated needs" on a line of its own, never as the cause. `step()` is the step now, or
+ * "" when the AI is ready.
+ */
+function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; show(facts: Facts): void; step(): string } {
+  const part = doc.createElement('div');
+  part.id = 'on-device-diagnosis';
+  const title = doc.createElement('h3');
+  title.textContent = DIAGNOSIS_TITLE;
+  const stepLine = doc.createElement('p');
+  stepLine.id = 'on-device-diagnosis-step';
+  const addresses = doc.createElement('div');
+  const after = doc.createElement('p');
+  after.textContent = MISSING_AFTER;
+
+  // The numbered steps for "unavailable".
+  const steps = doc.createElement('ol');
+  steps.id = 'on-device-unavailable-steps';
+  const items = UNAVAILABLE_STEPS.map((text) => {
+    const item = doc.createElement('li');
+    item.append(text);
+    return item;
+  });
+  const needs = doc.createElement('p');
+  needs.id = 'on-device-stated-needs';
+  needs.textContent = `${STATED_NEEDS} ${STATED_NEEDS_NOTE}`;
+  const stopLine = doc.createElement('p');
+  stopLine.textContent = UNAVAILABLE_AFTER;
+  steps.hidden = needs.hidden = stopLine.hidden = true;
+
+  // Chrome blocks links to its own pages from an extension, so each address is text with a "Copy" button.
+  const copied = doc.createElement('p');
+  copied.setAttribute('role', 'status');
+  copied.id = 'on-device-copy-status';
+  const rows = FLAG_ADDRESSES.map((address, index) => {
+    const row = doc.createElement('p');
+    const code = doc.createElement('code');
+    code.textContent = address;
+    const copy = button(doc, COPY_LABEL);
+    copy.setAttribute('aria-label', COPY_NAMES[index] ?? COPY_LABEL);
+    copy.addEventListener('click', () => {
+      copied.textContent = '';
+      void copyText(address).then((ok) => {
+        copied.textContent = ok ? COPIED_MESSAGE : COPY_FAILED;
+      });
+    });
+    row.append(code, ' ', copy);
+    return row;
+  });
+
+  const again = button(doc, CHECK_AGAIN_LABEL);
+  again.addEventListener('click', check);
+  const details = doc.createElement('details');
+  const summary = doc.createElement('summary');
+  summary.textContent = DETAILS_SUMMARY;
+  const lines = doc.createElement('div');
+  details.append(summary, lines);
+  part.append(title, stepLine, addresses, after, steps, needs, stopLine, copied, again, details);
+  let current = '';
+  return {
+    part,
+    step: () => current,
+    show(facts) {
+      const kind = diagnose(facts);
+      stepLine.textContent = diagnosisStep(kind, facts);
+      const unavailable = kind === 'unavailable';
+      addresses.hidden = after.hidden = kind !== 'missing';
+      steps.hidden = needs.hidden = stopLine.hidden = !unavailable;
+      // The same two rows move between the list and the "missing" box, so each address shows once.
+      steps.replaceChildren(...(unavailable ? items : []));
+      if (unavailable) {
+        items[0]?.append(rows[0] as HTMLElement);
+        items[1]?.append(rows[1] as HTMLElement);
+      } else {
+        addresses.append(...rows);
+      }
+      current = kind === 'available' ? '' : stepLine.textContent;
+      lines.replaceChildren(
+        ...detailLines(facts).map((text) => {
+          const item = doc.createElement('p');
+          item.textContent = text;
+          return item;
+        }),
+      );
+    },
+  };
 }
 
 type TestMode = TestHelperMessage['mode'];
@@ -439,7 +650,7 @@ export function cloudHint(problem: CloudProblem): string[] {
  * status region that exists from the start. While a test runs the buttons are aria-disabled, not
  * disabled, so a focused button keeps focus.
  */
-function testHelperPart(doc: Document): HTMLElement {
+function testHelperPart(doc: Document, device: { step(): string; check(): Promise<unknown>; direct(): Promise<DirectResult | undefined> }): HTMLElement {
   const part = doc.createElement('div');
   part.className = 'field';
   const hint = doc.createElement('p');
@@ -474,25 +685,54 @@ function testHelperPart(doc: Document): HTMLElement {
       if (running) return;
       setRunning(true);
       result.replaceChildren(line(TEST_RUNNING));
-      void askTestHelper(mode).then((reply) => {
-        const time = line(TEST_TIME.replace('<seconds>', (reply.ms / 1_000).toFixed(1)));
-        // Why Gemini didn't answer, when it was tried (22.3).
-        const problem = cloudProblemOf(reply.cloudProblem);
-        const failed =
-          reply.ok
-            ? []
-            : reply.error === 'cloud' && problem !== undefined
-              ? [line(cloudProblemText(problem)), ...cloudHint(problem).map(line)]
-              : [line(TEST_ERRORS[reply.error])];
-        // Which Gemini model answered, when its id looks like a model id (22.5).
-        const model = reply.ok && reply.answeredBy === 'cloud' && MODEL_ID.test(reply.model ?? '') ? [line(TEST_MODEL.replace('<model>', reply.model ?? ''))] : [];
-        // How an AI answer that was too hard at first was used (22.6).
-        const note = reply.ok && reply.answeredBy !== 'local-fallback' && (reply.answerNote === 'simpler' || reply.answerNote === 'kept') ? reply.answerNote : undefined;
-        const noteHint = note === undefined ? [] : [line(TEST_NOTE_HINTS[note])];
-        result.replaceChildren(...(reply.ok ? [line(reply.summary), line(answeredByText(reply.answeredBy, problem, note)), ...noteHint, ...model, time] : failed));
-        setRunning(false);
-      });
+      // The AI-on-this-computer button first looks again, so its failure message is up to date.
+      // The other buttons send at once.
+      const run = mode === 'on-device' ? tryOnDevice() : askTestHelper(mode).then((reply) => showReply(reply, mode));
+      void run.catch(() => undefined).then(() => setRunning(false));
     });
+  }
+
+  const secondsText = (ms: number): string => TEST_TIME.replace('<seconds>', (ms / 1_000).toFixed(1));
+
+  /**
+   * "Try just the AI on this computer" (task 24.5). When this page sees the AI as ready, it runs
+   * a real prompt here and shows the answer and the time, or the name of the error. If that
+   * works, the helper path (service worker, then offscreen document) runs too, and a failure
+   * there says this page could use the AI and the other page could not.
+   */
+  async function tryOnDevice(): Promise<void> {
+    await device.check().catch(() => undefined);
+    const tried = await device.direct();
+    if (tried === undefined) {
+      showReply(await askTestHelper('on-device'), 'on-device');
+      return;
+    }
+    if (!tried.ok) {
+      result.replaceChildren(line(TEST_DIRECT_FAILED.replace('<error>', tried.error)), line(secondsText(tried.ms)));
+      return;
+    }
+    const shown = [line(TEST_DIRECT_ANSWER.replace('<answer>', tried.answer)), line(secondsText(tried.ms))];
+    result.replaceChildren(...shown);
+    const reply = await askTestHelper('on-device');
+    if (!reply.ok) result.replaceChildren(...shown, line(TEST_ERRORS[reply.error === 'cloud' ? 'none' : reply.error]), line(TEST_NOT_THERE));
+  }
+
+  function showReply(reply: TestHelperReply, mode: TestMode): void {
+    const time = line(secondsText(reply.ms));
+    // Why Gemini didn't answer, when it was tried (22.3).
+    const problem = cloudProblemOf(reply.cloudProblem);
+    const failed =
+      reply.ok
+        ? []
+        : reply.error === 'cloud' && problem !== undefined
+          ? [line(cloudProblemText(problem)), ...cloudHint(problem).map(line)]
+          : [line(TEST_ERRORS[reply.error]), ...(mode === 'on-device' && reply.error === 'on-device-not-ready' ? [line(device.step() || TEST_NOT_THERE)] : [])];
+    // Which Gemini model answered, when its id looks like a model id (22.5).
+    const model = reply.ok && reply.answeredBy === 'cloud' && MODEL_ID.test(reply.model ?? '') ? [line(TEST_MODEL.replace('<model>', reply.model ?? ''))] : [];
+    // How an AI answer that was too hard at first was used (22.6).
+    const note = reply.ok && reply.answeredBy !== 'local-fallback' && (reply.answerNote === 'simpler' || reply.answerNote === 'kept') ? reply.answerNote : undefined;
+    const noteHint = note === undefined ? [] : [line(TEST_NOTE_HINTS[note])];
+    result.replaceChildren(...(reply.ok ? [line(reply.summary), line(answeredByText(reply.answeredBy, problem, note)), ...noteHint, ...model, time] : failed));
   }
 
   const smallRow = doc.createElement('p');

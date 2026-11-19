@@ -166,33 +166,33 @@ export const ON_DEVICE_RESERVE_MS = 10_000;
  */
 export const CLOUD_MODEL_ID = 'gemini-3.5-flash-lite';
 /**
- * The models to try, in order, when CLOUD_MODEL_ID is busy (22.5, 22.8): the larger Flash models,
- * which were busy or slow in the run above, so they come after Flash-Lite.
+ * The models to start, in order, when CLOUD_MODEL_ID is slow or busy (22.5, 22.8, task 23.10),
+ * fastest and cheapest first: the other stable Flash-Lite model, then the larger Flash models,
+ * which were busy or slow in the run above. Each id is a text model marked "Stable" on
+ * https://aistudio.google.com/docs/models, checked on 2026-11-19. No TTS, Live, image, or preview
+ * model is here, and gemini-2.5-flash (deprecated) and gemini-2.5-flash-lite (only for earlier users) are left out.
  */
-export const CLOUD_BACKUP_MODEL_IDS: readonly string[] = ['gemini-3.6-flash', 'gemini-3.8-flash'];
+export const CLOUD_BACKUP_MODEL_IDS: readonly string[] = ['gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'];
 /** HTTP statuses that mean Gemini is busy or briefly down, so trying again may work (22.5). */
 export const CLOUD_RETRY_CODES: readonly number[] = [429, 500, 502, 503, 504];
 /** HTTP statuses that may mean a wrong or blocked key, the only ones whose reason says to check the key (22.7). */
 export const CLOUD_KEY_CODES: readonly number[] = [400, 401, 403];
-/** The wait before the one retry of CLOUD_MODEL_ID. */
-export const CLOUD_RETRY_WAIT_MS = 700;
+/**
+ * How long a Gemini request may go unanswered before the next model starts beside it (task
+ * 23.10). A busy reply, or an answer that fails the checks, starts the next model at once.
+ */
+export const CLOUD_HEDGE_MS = 2_000;
+/** The most Gemini requests running at once for one answer (task 23.10). */
+export const CLOUD_MAX_IN_FLIGHT = 3;
+/** How many answers the service worker keeps for a repeated question, and for how long (task 23.10). */
+export const ANSWER_CACHE_MAX = 20;
+export const ANSWER_CACHE_MS = 600_000;
 /**
  * The time to spare after Google's 429 delay and one more try of CLOUD_MIN_ATTEMPT_MS, or the
  * provider skips the wait and tries the next model (task 23.5).
  */
 export const CLOUD_RATE_LIMIT_MARGIN_MS = 500;
-/**
- * The share of the time left in CLOUD_TIMEOUT_MS that one try may use, when another try could
- * follow (22.7). A try of CLOUD_MODEL_ID also stops at CLOUD_FIRST_ATTEMPT_MS.
- */
-export const CLOUD_ATTEMPT_SHARE = 0.7;
-/**
- * The most time a try of CLOUD_MODEL_ID may use while another try could follow (22.8).
- * Flash-Lite answered in about 1 s, so 8 of the 20 seconds is plenty, and when it is busy the
- * backups share the other 12 seconds: about 8.4 s for the first and 3.6 s for the second.
- */
-export const CLOUD_FIRST_ATTEMPT_MS = 8_000;
-/** No try starts with less time than this left, since it could not finish. */
+/** No request starts with less time than this left, since it could not finish. */
 export const CLOUD_MIN_ATTEMPT_MS = 1_500;
 /** How long the waiting message shows alone before SLOW_WAIT_MESSAGE joins it (22.7). */
 export const SLOW_WAIT_MS = 8_000;
@@ -219,8 +219,24 @@ export const VOICE_LEVEL_EVERY_MS = 100;
 export const SPEECH_MODEL_ID = 'gemini-3.8-flash-lite-tts';
 /** The prebuilt voice, listed as "Warm" in the same guide's "Voice options" (2026-11-19). */
 export const SPEECH_VOICE_NAME = 'Sulafat';
-/** No natural voice after this long, from the request to the first sound, means the local voice reads the text (task 23.3). */
-export const SPEECH_TIMEOUT_MS = 4_000;
+/**
+ * How long a tab waits for the Gemini voice to start, from the shown answer to the first sound,
+ * before the local voice reads the text (task 24.4; 12.1). It was 4 s in task 23.3. The speech
+ * model is slower than the text models (Flash-Lite answered a text request in about 1 s in task
+ * 22.8, and a spoken answer of a few sentences needs 2 to 4 s to make), and the document that
+ * plays the sound has to start too, so 4 s left no room. 6 s leaves about 2 s over the usual
+ * 4 s. The "Try the voice" button in the settings page shows the real time of the request, so
+ * change this number if that time is usually longer or shorter.
+ */
+export const NATURAL_VOICE_WAIT_MS = 6_000;
+/** The speech request stops after this long. It is a little shorter than the wait, so a reply that comes too late is not used (task 24.4). */
+export const SPEECH_TIMEOUT_MS = NATURAL_VOICE_WAIT_MS - 500;
+/** The offscreen document gives up on a sound that has not started this long after the play message (task 24.4). */
+export const PLAYBACK_START_MS = 3_000;
+/** The fixed sentence that the "Try the voice" button asks Gemini to say (task 24.4). */
+export const VOICE_TEST_SENTENCE = 'Hello. I am your Ghost.';
+/** The "Try the voice" test waits this long for the test sentence to end after it starts (task 24.4). */
+export const VOICE_TEST_END_MS = 15_000;
 /** The most characters of one shown answer that go to the speech model (task 23.3). */
 export const SPEECH_MAX_CHARS = 600;
 /** The sample rate of Gemini's speech audio when the reply doesn't name one: 24 kHz, 16-bit, mono. */
@@ -234,8 +250,16 @@ export const PLAIN_GRADE_MAX = 7;
  * lift a plain answer above PLAIN_GRADE_MAX. Built_In_Text and the Local_Fallback stay at PLAIN_GRADE_MAX.
  */
 export const AI_GRADE_TOLERANCE = 10;
+/**
+ * The highest reading grade at which a question answer that passes every other check is still
+ * shown, with the "kept" note, after its one rewrite (task 23.9). Above it, the Ghost says it
+ * can't find the thing, so a grade alone never shows as an error.
+ */
+export const AI_GRADE_LIMIT_QUESTION = 13;
 /** The least time left in a provider's share for its one rewrite of a too-hard answer (task 22.6). */
 export const REWRITE_MIN_MS = 3_000;
+/** The least time left in a provider's share for the one evidence retry of a question answer (task 23.9). */
+export const EVIDENCE_RETRY_MIN_MS = 6_000;
 export const ADVICE_SENTENCE: Readonly<Record<CoreWarningType, string>> = {
   'lookalike-site': 'This site might not be the real <brand>, so close it and type the address yourself.',
   'tech-support': 'This page might be a fake warning, so do not call the number and close the tab.',

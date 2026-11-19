@@ -19,7 +19,7 @@ import { matchesWordList } from '../shared/words.ts';
 import { classifyField } from './classify.ts';
 import { isEditableField } from './events.ts';
 import { isFilled, type FieldElement } from './fields.ts';
-import { cookieBanners, DIALOG_SELECTOR } from './hesitation.ts';
+import { boxState, cookieBanners, DIALOG_SELECTOR } from './hesitation.ts';
 import { isSearchBox } from './real-form.ts';
 import { elementsNamedBy, fieldLabel, findFormErrors, isSubmitButton, pageText } from './repeated-error.ts';
 
@@ -260,7 +260,7 @@ function saysSearch(text: string): boolean {
 
 /**
  * Whether an icon-only button or link is a search control (task 23.6): its aria-controls, id,
- * class, name, or a data-* attribute, or an svg inside it by its title, aria-label, or use href,
+ * class, name, or a data-* attribute, or an svg inside it by its title, aria-label, icon or data-icon attribute, or use href,
  * says "search" or "magnifier".
  */
 function isSearchIcon(control: Element): boolean {
@@ -272,6 +272,8 @@ function isSearchIcon(control: Element): boolean {
   const icons = Array.from(control.querySelectorAll('svg'), (svg) => [
     Array.from(svg.children).find((child) => child.localName === 'title')?.textContent ?? '',
     svg.getAttribute('aria-label') ?? '',
+    svg.getAttribute('icon') ?? '',                // BBC: <svg icon="search" aria-hidden="true"> (task 23.7)
+    svg.getAttribute('data-icon') ?? '',
     ...Array.from(svg.querySelectorAll('use'), (use) => use.getAttribute('href') ?? use.getAttribute('xlink:href') ?? ''),
   ]).flat();
   return [...own, ...icons].some(saysSearch);
@@ -387,6 +389,20 @@ function isWidget(element: Element, dialog: OutlineDialog, widgets: ReadonlySet<
   return pinned && (matchesWordList(boxLabel(element), WIDGET_WORDS) || dialog.buttons.some((control) => matchesWordList(control.label, WIDGET_WORDS)));
 }
 
+/**
+ * Whether the element is `position: fixed` and boxState() says the User can't see it. A fixed
+ * element with no size whose contents are not clipped still shows what spills out of it, so it
+ * does not count. Other elements are left to the walk's own visibility test, because text
+ * further down a Page is still Page text and `aria-hidden` is often put on text that shows.
+ */
+function isHiddenFixedBox(element: Element): boolean {
+  const style = getComputedStyle(element);
+  if (style.position !== 'fixed' || boxState(element) !== 'hidden') return false;
+  const { width, height } = element.getBoundingClientRect();
+  const spills = (width === 0 || height === 0) && style.overflow === 'visible';
+  return !spills;
+}
+
 /** Whether the element, or an element around it, is in the set. */
 function isInside(element: Element, elements: ReadonlySet<Element>): boolean {
   for (let node: Element | null = element; node !== null; node = node.parentElement) {
@@ -424,7 +440,12 @@ function headerFirst<T extends OutlineControl>(items: readonly T[], first: WeakS
  * element with the dialog or alertdialog role, a cookie banner, or a chat or help widget
  * (widgetBoxes()), and a dialog inside another joins the outer one. It takes the shown text
  * inside it, apart from its buttons. It is marked `cookie` only when that text matches
- * COOKIE_WORDS and it has a CONSENT_BUTTON_WORDS button, and `widget` when isWidget() says so. Headings and body
+ * COOKIE_WORDS and it has a CONSENT_BUTTON_WORDS button, and `widget` when isWidget() says so.
+ * A dialog counts only when boxState() says the User can see it (task 24.2): it is rendered with a
+ * size, at least partly in the viewport, not `visibility: hidden`, not fully transparent, not
+ * `aria-hidden`, not `inert`, and it has text or a button label. Each one is marked `visible`. A hidden
+ * one leaves out its whole subtree, and a box with only a dialog role that sits in the flow of the Page
+ * is ordinary content. Headings and body
  * text inside dialogs stay in the dialog. Body text has one entry for each run of text between
  * elements that are not inline, leaving out the text of headings, buttons, field labels, and
  * lines of only link text.
@@ -602,7 +623,18 @@ export function buildOutline(doc: Document, { maxChars = OUTLINE_MAX_CHARS }: Ou
     if (isEditableField(element)) continue;      // what the User wrote in an editable element stays out
 
     let dialog = context.dialog;
-    const isDialog = shown && (banners.has(element) || widgets.has(element) || element.matches(DIALOG_SELECTOR));
+    let isDialog = shown && (banners.has(element) || widgets.has(element) || element.matches(DIALOG_SELECTOR));
+    // A fixed box that the User can't see (off-screen, transparent, aria-hidden, inert, or with no size
+    // and clipped contents) keeps its text and buttons out of the outline, as a hidden dialog does (task 24.2).
+    if (!isDialog && shown && isHiddenFixedBox(element)) continue;
+    if (isDialog) {
+      // A box that the User can't see (off-screen, transparent, aria-hidden, inert, or with no size) leaves
+      // out its text and buttons too. A box with a dialog role that sits in the flow of the Page is
+      // ordinary Page content, not a box in front of it (task 24.2).
+      const state = boxState(element);
+      if (state === 'hidden') continue;
+      isDialog = state === 'visible';
+    }
     if (isDialog && dialog === null) dialog = startDialog(element);
 
     const button = shown && isButton(element);
@@ -638,13 +670,16 @@ export function buildOutline(doc: Document, { maxChars = OUTLINE_MAX_CHARS }: Ou
   endLine();
 
   outline.forms = [...forms.values()];
-  outline.dialogs = dialogs.map(({ dialog, element, parts }) => {
+  outline.dialogs = dialogs.flatMap(({ dialog, element, parts }) => {
     dialog.text = clean(parts.join(' '));
+    // A box with no text and no button label has nothing for the User to read, so it is left out (task 24.2).
+    if (dialog.text === '' && !dialog.buttons.some((control) => control.label !== '')) return [];
     const widget = isWidget(element, dialog, widgets);
     dialog.cookie =
       !widget && matchesWordList(dialog.text, COOKIE_WORDS) && dialog.buttons.some((control) => matchesWordList(control.label, CONSENT_BUTTON_WORDS));
     if (widget) dialog.widget = true;
-    return dialog;
+    dialog.visible = true;                       // only boxes that the User can see get this far
+    return [dialog];
   });
   outline.buttons = headerFirst(outline.buttons, inHeader);
   outline.links = headerFirst(outline.links, inHeader);

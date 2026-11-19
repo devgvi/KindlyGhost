@@ -14,9 +14,9 @@
 // Thought parts come back only with includeThoughts, which is never set, and answerText() skips
 // them anyway. tools/check-gemini.ts (npm run check:gemini) sends the same body to each model
 // against the real API and prints how long each call took.
-// A real run (22.5) got HTTP 503 UNAVAILABLE, "high demand", so runCloud() retries busy replies
-// and then tries the backup models. A later run (22.8) found Flash-Lite answered in about 1 s
-// while the larger Flash models were busy, so Flash-Lite goes first with a shorter try.
+// A real run (22.5) got HTTP 503 UNAVAILABLE, "high demand", and a later run (22.8) found
+// Flash-Lite answered in about 1 s while the larger Flash models were busy, so Flash-Lite goes
+// first. Since task 23.10, runCloud() starts the backup models beside it in hedged requests.
 import { readLocal } from '../background/storage.ts';
 import { CLOUD_MODEL_ID } from '../shared/constants.ts';
 import { readSettings } from '../shared/settings.ts';

@@ -22,6 +22,7 @@ import {
   BUTTON_LABELS,
   MARKED_ON_PAGE,
   QUESTION_FAILED_MESSAGE,
+  QUESTION_BUSY_MESSAGE,
   lookForLabel,
   COPIED_MESSAGE,
   COPY_FAILED_MESSAGE,
@@ -54,7 +55,9 @@ export type BubbleState =
   // answerNote: how a too-hard AI answer was used, said at the end of the same line (22.6)
   | { kind: 'summary'; text: string; safetyNote?: string; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }
   | { kind: 'step'; step: GuidanceStep; hint?: string; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }   // hint: the autofill sentence, left out while a Scam_Warning is shown (19.2)
-  | { kind: 'notice'; text: string; tryAgain: boolean }
+  // question: the question that got no answer, kept in the "Ask me" box so Send asks it again (task 23.9)
+  // quiet: a status note about Gemini, such as "busy", which is shown but not read aloud (task 24.1)
+  | { kind: 'notice'; text: string; tryAgain: boolean; question?: string; quiet?: boolean }
   // An answer to a typed question (task 23.1), with the label sentence for its target and the target's Safety_Note
   | { kind: 'answer'; text: string; safetyNote?: string; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }
   /** The Message_Preview (9.2): the whole message, Copy, one link per saved contact detail, and the missing ones. */
@@ -157,6 +160,17 @@ export function shownText(state: BubbleState): string {
     case 'heard':
       return join(heardMessage(state.text), state.sending ? HEARD_SEND_NOTE : HEARD_HELD_NOTE);
   }
+}
+
+/**
+ * The text that the voice reads for a BubbleState (task 24.1): shownText() without the status
+ * notes. The "Answered by" line is not in shownText(). The autofill hint of a step and a notice
+ * marked quiet (Gemini is busy) are shown and announced in the live region, and not read aloud.
+ */
+export function spokenText(state: BubbleState): string {
+  if (state.kind === 'step') return [state.step.instruction, state.step.safetyNote].filter((part) => part).join(' ');
+  if (state.kind === 'notice' && state.quiet === true) return '';
+  return shownText(state);
 }
 
 /** The notice for a voice question that brought no words (task 23.2). */
@@ -404,7 +418,7 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
         // The stop button ends Show_Me_Mode by closing the bubble (5.9).
         return [element('p', next.step.instruction), ...note(next.step.safetyNote), ...note(next.hint), ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote), nextStep(), button(BUTTON_LABELS.stop, closeBubble), ...ask(), close()];
       case 'notice':
-        return [element('p', next.text), ...(next.tryAgain ? [button(BUTTON_LABELS.tryAgain, () => startHelp('try-again'))] : []), ...askBox(), ...ask(), close()];
+        return [element('p', next.text), ...(next.tryAgain ? [button(BUTTON_LABELS.tryAgain, () => startHelp('try-again'))] : []), ...askBox(next.question), ...ask(), close()];
       case 'message-preview':
         return [...renderPreview(next), close()];
       case 'continue-helping':
@@ -429,19 +443,24 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
   function announce(next: BubbleState): void {
     const text = shownText(next);
     if (text === '') return;
+    const aloud = spokenText(next);
     const spoken = next.kind === 'offer' ? [text, pressToReach(current.summonShortcut)].filter((part) => part).join(' ') : text;
     // A new node each time, so the same text again is announced again.
     regions.status.replaceChildren(element('p', spoken));
     // New text on a Page that is not shown is not read (12.12). Nothing is read while the microphone records.
     if (next.kind === 'listening') return;
-    // Only a shown answer or Page_Summary may go to Gemini's natural voice (task 23.3), and
-    // shownText() already leaves out the "Answered by" line.
-    if (current.voiceOutput && doc.visibilityState !== 'hidden') speaker?.speak(text, next.kind === 'summary' || next.kind === 'answer');
+    // Only a shown answer or Page_Summary may go to Gemini's natural voice (task 23.3). The voice
+    // reads spokenText(), which leaves out the status notes (task 24.1).
+    if (aloud === '') {
+      speaker?.stop();
+      return;
+    }
+    if (current.voiceOutput && doc.visibilityState !== 'hidden') speaker?.speak(aloud, next.kind === 'summary' || next.kind === 'answer');
   }
 
   /**
    * After SLOW_WAIT_MS of the same waiting state, adds SLOW_WAIT_MESSAGE under the waiting
-   * message, once, and announces it once (22.7). The close button and Esc stay as they are.
+   * message, once, and announces it once, with no reading aloud (22.7, task 24.1). The close button and Esc stay as they are.
    */
   function startSlowWait(waiting: BubbleState): void {
     slowWait = setTimeout(() => {
@@ -449,7 +468,6 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       if (state !== waiting || signal.aborted) return;
       regions.content.querySelector('p')?.after(element('p', SLOW_WAIT_MESSAGE));
       regions.status.replaceChildren(element('p', SLOW_WAIT_MESSAGE));
-      if (current.voiceOutput && doc.visibilityState !== 'hidden') speaker?.speak(SLOW_WAIT_MESSAGE);
     }, SLOW_WAIT_MS);
   }
 
@@ -517,8 +535,9 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       (outcome) => {
         if (number !== request || state?.kind !== 'waiting') return;
         const hadFocus = focusInContent() !== null;
-        if (outcome === 'failed' || outcome.task !== 'question') {
-          show({ kind: 'notice', text: QUESTION_FAILED_MESSAGE, tryAgain: false });
+        if (typeof outcome !== 'object' || outcome.task !== 'question') {
+          // The question stays in the box, so one press of Send asks it again (task 23.9).
+          show({ kind: 'notice', text: outcome === 'slow' ? QUESTION_BUSY_MESSAGE : QUESTION_FAILED_MESSAGE, tryAgain: false, question, ...(outcome === 'slow' ? { quiet: true } : {}) });
         } else {
           history = [...history, { question, answer: outcome.answer }].slice(-QUESTION_HISTORY_MAX);
           const answer: BubbleState = {

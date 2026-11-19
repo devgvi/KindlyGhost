@@ -1,5 +1,6 @@
 // Typed access to the storage keys in design.md "Storage keys". Neither area syncs (3.12, 13.3),
 // and content scripts read neither one: they get settings through the page-start message.
+import type { VoiceProblem } from '../shared/messages.ts';
 import type {
   ClosedWarnings,
   GovernorRecord,
@@ -24,6 +25,7 @@ export interface SessionItems {
   signals: Record<string, StruggleSignal[]>;     // by Page_Key, pruned at SIGNAL_LIFETIME_MS, at most PAGE_SIGNALS_MAX each
   tabs: Record<number, TabRecord>;               // by tab id
   onDeviceStatus: OnDeviceStatus;
+  lastVoiceProblem: VoiceProblem;                // why the natural voice failed last, for the settings page (task 24.4)
   lookalikeWarned: Record<number, string[]>;     // by tab id: hosts whose lookalike-address popup was shown (lookalike-tab.ts)
 }
 

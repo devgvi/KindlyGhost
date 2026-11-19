@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>News front page</title>
+</head>
+<body>
+  <!--
+    Models https://www.lemonde.fr/ in a browser where the User has already accepted cookies (task 24.2).
+    Each [data-variant] is a box that is in the DOM with its text and buttons, and that the User can't see.
+    jsdom does no layout, so data-rect="left,top,width,height" says where the unit test puts the box.
+    The last two variants are a box in the flow of the page that only has a dialog role (the "latest
+    news" panel on lemonde.fr) and a really visible cookie banner.
+  -->
+  <main>
+    <h1>Today's news</h1>
+    <p>A short story that anyone can read on this page.</p>
+  </main>
+
+  <div id="offscreen" data-variant="offscreen" data-rect="-9999,0,600,300" style="position: fixed; left: -9999px; top: 0; width: 600px; height: 300px">
+    <p>We use cookies to make this website work.</p>
+    <button id="offscreen-accept">Accept all</button>
+  </div>
+
+  <div id="invisible" data-variant="visibility-hidden" data-rect="0,400,600,300" style="position: fixed; bottom: 0; left: 0; visibility: hidden">
+    <p>We use cookies to make this website work.</p>
+    <button id="invisible-accept">Accept all</button>
+  </div>
+
+  <div id="transparent" data-variant="opacity-zero" data-rect="0,400,600,300" style="position: fixed; bottom: 0; left: 0; opacity: 0">
+    <p>We use cookies to make this website work.</p>
+    <button id="transparent-accept">Accept all</button>
+  </div>
+
+  <div id="aria-wrapper" data-variant="aria-hidden" aria-hidden="true" data-rect="0,0,600,300">
+    <div id="aria-box" role="dialog" aria-modal="true" data-rect="0,0,600,300" style="position: fixed; top: 0; left: 0">
+      <p>We use cookies to make this website work.</p>
+      <button id="aria-accept">Accept all</button>
+    </div>
+  </div>
+
+  <div id="inert-box" data-variant="inert" inert data-rect="0,0,600,300" style="position: fixed; top: 0; left: 0">
+    <p>We use cookies to make this website work.</p>
+    <button id="inert-accept">Accept all</button>
+  </div>
+
+  <div id="zero" data-variant="zero-size" data-rect="0,0,0,0" style="position: fixed; top: 0; left: 0; width: 0; height: 0; overflow: hidden">
+    <p>We use cookies to make this website work.</p>
+    <button id="zero-accept">Accept all</button>
+  </div>
+
+  <!-- A dialog role in the flow of the page, as in the "latest news" panel. It is page content, not a box in front. -->
+  <div id="inflow" data-variant="in-flow-dialog" role="dialog" aria-modal="true" aria-label="Latest news" data-rect="0,141,1280,129">
+    <button id="inflow-close" aria-label="Close"></button>
+    <ul><li>15:43 Rain is on the way.</li></ul>
+  </div>
+
+  <div id="banner" data-variant="visible-banner" data-rect="0,400,1280,200" style="position: fixed; bottom: 0; left: 0; width: 100%">
+    <p>We use cookies to make this website work.</p>
+    <button id="banner-accept">Accept all</button>
+    <button id="banner-reject">Reject all</button>
+  </div>
+</body>
+</html>

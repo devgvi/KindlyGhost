@@ -68,7 +68,10 @@ export interface PageOutline {                   // never stored; holds no field
   forms: { selector: string | null; fields: OutlineField[]; buttons: OutlineControl[] }[];  // null: fields outside any form
   // cookie: its own text names cookies and it has an accept, reject, allow, or settings button.
   // widget: a fixed chat or help box, not a modal dialog; left out otherwise (task 21.5).
-  dialogs: { selector: string; text: string; cookie: boolean; widget?: boolean; buttons: OutlineControl[] }[];
+  // visible: the box is rendered, at least partly in the viewport, and not hidden (task 24.2).
+  // buildOutline() lists only visible dialogs and sets this on each, so a model and the
+  // Local_Fallback talk only about boxes that the User can see.
+  dialogs: { selector: string; text: string; cookie: boolean; widget?: boolean; visible?: boolean; buttons: OutlineControl[] }[];
   buttons: OutlineControl[];
   links: (OutlineControl & { host: string })[];
   formErrors: string[];

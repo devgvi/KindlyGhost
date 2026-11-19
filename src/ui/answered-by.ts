@@ -13,6 +13,7 @@ const REJECTED_TEXT_KEY: Readonly<Record<AnswerProblem, keyof typeof CLOUD_REJEC
   'sentence-count': 'sentences',
   'quote-marks': 'quotes',
   'microsoft-mark': 'mark',
+  evidence: 'evidence',
 };
 
 /** Why I didn't use an answer that Gemini sent, for the answer check it failed (22.4). */

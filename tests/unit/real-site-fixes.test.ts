@@ -26,7 +26,7 @@ describe('capitalizeSentences', () => {
 });
 
 describe('the wait after HTTP 429', () => {
-  const GOOD = { answer: 'Press "Search".' };
+  const GOOD = { answer: 'Press "Search".', evidence: 'Search' };
   const ok = (): Response => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(GOOD) }] } }] }));
   const limited = (delay?: string): Response =>
     new Response(
@@ -44,7 +44,7 @@ describe('the wait after HTTP 429', () => {
     expect(rateLimitWait(undefined, CLOUD_TIMEOUT_MS)).toBeNull();
   });
 
-  it('waits for the delay once and tries the same model, or skips to the next model at once', async () => {
+  it('starts the next model at once after a 429, and starts the limited model again only after its delay (23.10)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.useFakeTimers();
     const calls: { url: string; at: number }[] = [];
@@ -54,19 +54,22 @@ describe('the wait after HTTP 429', () => {
       calls.push({ url, at: Date.now() - startedAt });
       return replies.shift() ?? ok();
     });
-    const answer = provider.run('question', pageOutline(), new AbortController().signal);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(await answer).toEqual(GOOD);
+    const url = (model: string | undefined): string => `https://gemini.test/${model}`;
+    expect(await provider.run('question', pageOutline(), new AbortController().signal)).toEqual(GOOD);
     expect(calls).toEqual([
-      { url: `https://gemini.test/${CLOUD_MODEL_ID}`, at: 0 },
-      { url: `https://gemini.test/${CLOUD_MODEL_ID}`, at: 2_000 },
+      { url: url(CLOUD_MODEL_ID), at: 0 },
+      { url: url(CLOUD_BACKUP_MODEL_IDS[0]), at: 0 },                  // no wait and no repeat of the 429
     ]);
 
+    // Within Google's 2 s the limited model waits, and after them it goes first again.
     calls.length = 0;
-    replies.push(limited(), ok());
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(await provider.run('question', pageOutline(), new AbortController().signal)).toEqual(GOOD);
-    expect(calls.map((call) => call.url)).toEqual([CLOUD_MODEL_ID, CLOUD_BACKUP_MODEL_IDS[0]].map((model) => `https://gemini.test/${model}`));
-    expect(calls[1]?.at).toBe(calls[0]?.at);                            // no wait and no repeat of the 429
+    expect(calls.map((call) => call.url)).toEqual([url(CLOUD_BACKUP_MODEL_IDS[0])]);
+    calls.length = 0;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await provider.run('question', pageOutline(), new AbortController().signal)).toEqual(GOOD);
+    expect(calls.map((call) => call.url)).toEqual([url(CLOUD_MODEL_ID)]);
   });
 });
 

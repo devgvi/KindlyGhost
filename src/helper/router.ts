@@ -7,8 +7,8 @@ import type { GuidanceStep, ModelLocation, OnDeviceStatus, OutlineField, PageOut
 import { matchesWordList } from '../shared/words.ts';
 import { summaryText } from './answers.ts';
 import { helpDeadline, providerChain, runChain } from './chain.ts';
-import { cloudProblemOf } from './cloud-problem.ts';
-import { groundSteps, groundTarget } from './grounding.ts';
+import { cloudProblemOf, isSlowProblem } from './cloud-problem.ts';
+import { groundSteps, groundTarget, targetFromQuote } from './grounding.ts';
 import type { ModelProvider, StepsAnswer, SummaryAnswer } from './provider.ts';
 import { AUTOFILL_HINT } from './text.ts';
 
@@ -74,9 +74,10 @@ function isTurn(value: unknown): value is QuestionTurn {
 /**
  * The grounded element that answers a question, with the Safety_Note for a Sensitive_Field or
  * Payment_Field (6.6), or null when the answer named none or a selector that the outline lacks (task 23.1).
+ * A label that the answer's text quotes and that exactly one control has wins over `selector` (task 23.7).
  */
-export function targetFor(selector: string | undefined, outline: PageOutline): QuestionTarget | null {
-  const grounded = groundTarget(selector, outline);
+export function targetFor(selector: string | undefined, outline: PageOutline, answer = ''): QuestionTarget | null {
+  const grounded = groundTarget(targetFromQuote(answer, selector, outline), outline);
   if (grounded === null) return null;
   const { fieldKind, ...target } = grounded;
   return fieldKind === null ? target : { ...target, safetyNote: SAFETY_NOTES[fieldKind] };
@@ -112,8 +113,13 @@ export async function answerHelp(message: HelpRequestMessage, context: HelpConte
     // The content script cleaned the question, and helperPrompt() cleans it again (task 23.1).
     const question = { question: typeof message.question === 'string' ? message.question : '', history: Array.isArray(message.history) ? message.history.filter(isTurn) : [] };
     const result = await runChain('question', outline, chain, deadline, onError, question);
-    if (!result) return { ...head(), ok: false };
-    const target = targetFor(result.answer.target, outline);
+    // The Local_Fallback's sentence about turning an AI on is only for a chain with no AI in it.
+    // When an AI was tried and none answered, the bubble says so plainly instead (task 23.9).
+    const aiTried = chain.some((provider) => provider.name !== 'local-fallback');
+    if (!result || (aiTried && result.provider === 'local-fallback')) {
+      return { ...head(), ok: false, ...(isSlowProblem(cloudProblem) ? { slow: true as const } : {}) };
+    }
+    const target = targetFor(result.answer.target, outline, result.answer.answer);
     return { ...head(), ok: true, task: 'question', answer: result.answer.answer, ...(target === null ? {} : { target }), answeredBy: result.provider, ...noteOf(result) };
   }
   if (message.task === 'summary') {

@@ -25,7 +25,9 @@ export type HelpOutcome =
   | ({ task: 'steps'; steps: GuidanceStep[] } & AnsweredBy)     // only steps whose selector matches exactly one element (5.12)
   // target: only when its selector matches exactly one element now (5.12, task 23.1)
   | ({ task: 'question'; answer: string; target?: QuestionTarget } & AnsweredBy)
-  | 'failed';
+  // 'slow': no AI answered a question because Gemini was slow or busy every time (task 23.9)
+  | 'failed'
+  | 'slow';
 
 const HELPER_NAMES: readonly HelperName[] = ['on-device', 'cloud', 'local-fallback'];
 const ANSWER_NOTES: readonly AnswerNote[] = ['simpler', 'kept'];
@@ -82,8 +84,10 @@ function outcomeOf(reply: unknown, requestId: string, doc: Document): HelpOutcom
     answerNote?: unknown;
     answer?: unknown;
     target?: unknown;
+    slow?: unknown;
   };
-  if (result.requestId !== requestId || result.ok !== true) return 'failed';
+  if (result.requestId !== requestId) return 'failed';
+  if (result.ok !== true) return result.slow === true ? 'slow' : 'failed';
   const by = answeredByOf(result.answeredBy, result.cloudProblem, result.answerNote);
   if (result.task === 'summary' && result.summary) return { task: 'summary', summary: result.summary, ...by };
   if (result.task === 'steps' && Array.isArray(result.steps)) {

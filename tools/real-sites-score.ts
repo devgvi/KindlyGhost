@@ -6,8 +6,10 @@
 //   https://www.bbc.co.uk/news
 //   https://www.bbc.co.uk/news | How do I search? | target~/search/i | answers-question
 //
-// A line with only a web address adds the site. A line with " | " adds the site too, and its
-// question joins the questions asked there, with its expectations after it:
+// A line with only a web address adds the site. A line with fields split by a tab or by " | ",
+// with a space on both sides, adds the site too, and its question joins the questions asked
+// there, with its expectations after it. A regex may hold "|", such as /credit|debit|card/i,
+// and a regex in the last field may even hold " | " (task 23.8):
 //   target~/regex/flags   the answer's target label must match the regex
 //   answers-question      the answer must answer the question asked (onTopic())
 //   no-text~/regex/flags  the answer's text must not match the regex (task 23.6)
@@ -44,6 +46,14 @@ function tokenRegex(kind: 'target' | 'no-text', token: string): RegExp | null {
   }
 }
 
+/**
+ * The fields of one line (task 23.8): split on a tab or on " | " with a space on both sides, so
+ * a regex such as /credit|debit|card/i, with no spaces around its "|", stays one field.
+ */
+export function lineFields(line: string): string[] {
+  return line.split(/\t| \| /).map((part) => part.trim());
+}
+
 /** Reads the sites file text. Only http and https addresses count. */
 export function parseSites(text: string): SitesFile {
   const byUrl = new Map<string, SiteEntry>();
@@ -51,7 +61,7 @@ export function parseSites(text: string): SitesFile {
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (line === '' || line.startsWith('#')) continue;
-    const [address = '', question, ...tokens] = line.split('|').map((part) => part.trim());
+    const [address = '', question, ...tokens] = lineFields(line);
     const url = URL.canParse(address) ? new URL(address) : null;
     if (url === null || (url.protocol !== 'https:' && url.protocol !== 'http:') || question === '') {
       skipped.push(line);
@@ -65,7 +75,13 @@ export function parseSites(text: string): SitesFile {
     if (question === undefined) continue;
     const expectation: Expectation = {};
     let ok = true;
-    for (const token of tokens) {
+    for (let index = 0; index < tokens.length; index += 1) {
+      let token = tokens[index] as string;
+      // A regex that is the last field may hold " | " too: it takes the rest of the line.
+      if (/^(target|no-text)~\//.test(token) && tokenRegex('target', token) === null && tokenRegex('no-text', token) === null) {
+        token = tokens.slice(index).join(' | ');
+        index = tokens.length;
+      }
       const regex = tokenRegex('target', token);
       const noText = tokenRegex('no-text', token);
       if (regex !== null) expectation.target = regex;

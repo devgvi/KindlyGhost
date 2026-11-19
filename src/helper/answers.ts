@@ -9,7 +9,8 @@ import { findMicrosoftMarks } from '../shared/microsoft-marks.ts';
 import { checkPlainLanguage, splitSentences } from '../shared/plain-language.ts';
 import type { AnswerProblem } from '../shared/messages.ts';
 import type { HelpTask, PageOutline } from '../shared/types.ts';
-import { ANSWER_SCHEMAS, type AnswerOf, type JsonSchema, type QuestionAnswer, type StepsAnswer, type SummaryAnswer } from './provider.ts';
+import { ANSWER_SCHEMAS, EVIDENCE_WORDS_MAX, type AnswerOf, type JsonSchema, type QuestionAnswer, type StepsAnswer, type SummaryAnswer } from './provider.ts';
+import { FALLBACK_QUESTION } from './text.ts';
 
 /** Why an answer failed its checks. The name is safe to log, because it holds no page text. */
 export type { AnswerProblem };
@@ -201,17 +202,140 @@ function checkSteps(raw: unknown, outline: PageOutline): AnswerCheck<StepsAnswer
 /** The most sentences that an answer to a typed question may have (task 23.1). */
 const QUESTION_SENTENCES_MAX = 3;
 
+/** Apostrophes and single quote marks, straight and curly, which the evidence check drops, so "don't" and "dont" match. */
+const APOSTROPHES = /['‘’`´]/g;
+
+/** An ellipsis, as one character or as three or more dots, which joins the parts of a quote (task 23.8). */
+const ELLIPSIS = /…|\.{3,}/;
+
 /**
- * An answer to a typed question (task 23.1): 1 to 3 Plain_Language sentences. A blank `target`
- * counts as none. The target is only a selector, so it is not scored; grounding.ts keeps it only
- * when it is in the outline.
+ * The text for the evidence check (task 23.8): lower case, with apostrophes dropped and every
+ * other run of characters that are not letters or digits, such as punctuation, double quote
+ * marks, ellipses, and spaces, as one space.
+ */
+export function evidenceForm(text: string): string {
+  return text.toLowerCase().replace(APOSTROPHES, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/** The parts of a quote that an ellipsis joins, each in evidenceForm(), without empty ones. */
+function quoteParts(evidence: string): string[] {
+  return evidence.split(new RegExp(ELLIPSIS, 'g')).map(evidenceForm).filter((part) => part !== '');
+}
+
+/** The outline texts in evidenceForm(), each with a space at both ends, so a quote matches whole words only. */
+function evidenceTexts(outline: PageOutline): string[] {
+  return outlineTexts(outline).map((text) => ` ${evidenceForm(text)} `);
+}
+
+/** The most words in a row that two word lists share. */
+function longestRun(a: readonly string[], b: readonly string[]): number {
+  let best = 0;
+  let previous = new Array<number>(b.length + 1).fill(0);
+  for (const word of a) {
+    const current = new Array<number>(b.length + 1).fill(0);
+    for (let index = 0; index < b.length; index += 1) {
+      if (b[index] === word) {
+        current[index + 1] = (previous[index] ?? 0) + 1;
+        best = Math.max(best, current[index + 1] ?? 0);
+      }
+    }
+    previous = current;
+  }
+  return best;
+}
+
+/**
+ * The outline text that shares the longest run of words with the evidence, and how many words
+ * that is, or null when no text shares a word (task 23.8). For tools/check-real-sites.ts only,
+ * so a rejected quote can be compared with the page.
+ */
+export function closestOutlineText(evidence: string, outline: PageOutline): { text: string; words: number } | null {
+  const wordsOf = (text: string): string[] => evidenceForm(text).split(' ').filter((word) => word !== '');
+  const quote = wordsOf(evidence);
+  let best: { text: string; words: number } | null = null;
+  for (const text of outlineTexts(outline)) {
+    const words = longestRun(quote, wordsOf(text));
+    if (words > 0 && (best === null || words > best.words)) best = { text, words };
+  }
+  return best;
+}
+
+/** Whether the answer says that the page does not show what was asked, or is the Local_Fallback's own reply. Neither states a fact about the page. */
+function makesNoClaim(text: string): boolean {
+  const form = evidenceForm(text);
+  return /^i (cant|can not|cannot) find\b/.test(form) || form === evidenceForm(FALLBACK_QUESTION);
+}
+
+/**
+ * Whether the evidence looks like a piece of the outline's own data, such as "required":false,
+ * in place of page words (task 23.9): it holds a quote mark followed by a colon, a brace, or a
+ * backslash before a quote mark.
+ */
+export function looksLikeJson(evidence: string): boolean {
+  return /["“”]\s*:|[{}]|\\["“”]/.test(evidence);
+}
+
+/** Whether the answer says that nothing on the page needs filling in (task 23.9). */
+function saysNothingToFill(text: string): boolean {
+  const form = evidenceForm(text);
+  return /\bfill/.test(form) && /\b(nothing|no boxes|no box|no fields|no field|dont|do not|doesnt|does not|no need)\b/.test(form);
+}
+
+/** Whether any field in the outline must be filled in. */
+const hasRequiredField = (outline: PageOutline): boolean => outline.forms.some((form) => form.fields.some((field) => field.required));
+
+/**
+ * The first EVIDENCE_WORDS_MAX words of the quote, kept in its ellipsis parts (task 23.9), so a
+ * long quote can still be checked by its start.
+ */
+function firstWords(parts: readonly string[]): string[] {
+  const kept: string[] = [];
+  let left = EVIDENCE_WORDS_MAX;
+  for (const part of parts) {
+    if (left <= 0) break;
+    const words = part.split(' ');
+    kept.push(words.slice(0, left).join(' '));
+    left -= words.length;
+  }
+  return kept;
+}
+
+/**
+ * Whether the evidence supports the answer (task 23.7). An answer that makes no claim needs none,
+ * and neither does one that says nothing needs filling in on a page with no required field
+ * (task 23.9). Any other answer needs a quote whose words appear in a row inside one outline
+ * text: the title, the domain, a heading, a text entry, a dialog's text, a form error, a
+ * control's label, or a link's host. Case, punctuation, quote marks, ellipses, and spaces don't
+ * count (task 23.8). A quote whose parts an ellipsis joins passes when each part is in the
+ * outline. A quote longer than EVIDENCE_WORDS_MAX words passes when it is in the outline whole,
+ * or else when its first EVIDENCE_WORDS_MAX words are (task 23.9). A quote that looks like the
+ * outline's own data, such as "required":false, never passes. Nothing looser counts, so a
+ * made-up quote still fails.
+ */
+export function hasEvidence(answer: string, evidence: string, outline: PageOutline): boolean {
+  if (makesNoClaim(answer)) return true;
+  if (looksLikeJson(evidence)) return false;
+  const parts = quoteParts(evidence);
+  if (parts.length === 0) return saysNothingToFill(answer) && !hasRequiredField(outline);
+  const texts = evidenceTexts(outline);
+  const found = (quote: readonly string[]): boolean => quote.every((part) => texts.some((text) => text.includes(` ${part} `)));
+  if (found(parts)) return true;
+  return parts.join(' ').split(' ').length > EVIDENCE_WORDS_MAX && found(firstWords(parts));
+}
+
+/**
+ * An answer to a typed question (task 23.1): 1 to 3 Plain_Language sentences, and evidence from
+ * the outline for any claim (task 23.7). A blank `target` counts as none. The target is only a
+ * selector, so it is not scored; grounding.ts keeps it only when it is in the outline.
  */
 function checkQuestion(raw: unknown, outline: PageOutline): AnswerCheck<QuestionAnswer> {
   if (!matchesSchema(raw, ANSWER_SCHEMAS.question)) return { ok: false, problem: 'schema' };
-  const { answer: text, target } = raw as QuestionAnswer;
-  const answer: QuestionAnswer = target === undefined || target.trim() === '' ? { answer: text } : { answer: text, target };
+  const { answer: text, target, evidence } = raw as QuestionAnswer;
+  const answer: QuestionAnswer = target === undefined || target.trim() === '' ? { answer: text, evidence } : { answer: text, target, evidence };
   const check = fieldCheck(text, sentenceContext(outline), QUESTION_SENTENCES_MAX);
   if ('problem' in check) return { ok: false, problem: check.problem };
+  // An answer with no proof in the outline is never kept, however easy it reads (task 23.7).
+  if (!hasEvidence(text, evidence, outline)) return { ok: false, problem: 'evidence' };
   return byGrade(answer, check.grade);
 }
 

@@ -8,6 +8,7 @@ import { readSettings, validateSetting, type PanelKey } from '../shared/settings
 import type { Settings } from '../shared/types.ts';
 import { UI_COLORS, uiFontPx } from '../ui/styles.ts';
 import { aiSection } from './ai.ts';
+import { voiceTestPart } from './voice-test.ts';
 import { ADD_LABEL, FIELD_LABELS, PANEL_TITLE, SAVED_MESSAGE, SECTION_TITLES, STOP_TRUSTING_LABEL, TEXT_SAMPLE, TRUSTED_SITES_HINT } from './text.ts';
 
 type Kind = 'number' | 'checkbox' | 'text' | 'email' | 'tel';
@@ -243,6 +244,8 @@ export async function startPanel(doc: Document): Promise<void> {
       section.append(field);
     }
 
+    // "Try the voice" sits under "Read my words out loud" (task 24.4).
+    if (title === 'voice') section.append(voiceTestPart(doc, settings));
     if (title === 'text') {
       sample = doc.createElement('p');
       sample.textContent = TEXT_SAMPLE;

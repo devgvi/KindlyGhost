@@ -7,14 +7,14 @@ import { startBrandLoginCheck } from './scam/brand-login.ts';
 import { BRANDS } from './scam/brands.ts';
 import { lookalikeBrand } from './scam/lookalike.ts';
 import { startTechSupportCheck } from './scam/tech-support.ts';
-import type { ContentToWorkerMessage, SpeakReply } from './shared/messages.ts';
+import type { ContentToWorkerMessage } from './shared/messages.ts';
 import { OUTLINE_MAX_CHARS, OUTLINE_MAX_CHARS_CLOUD } from './shared/constants.ts';
 import { pageKeyOf } from './shared/page-key.ts';
 import { isTrustedHost, readSettings } from './shared/settings.ts';
 import { startBubble, type BubbleSettings, type SpeechBubble } from './ui/bubble.ts';
 import { startOverlay, type Overlay } from './ui/overlay.ts';
 import { startShowMe, type ShowMe } from './ui/show-me.ts';
-import { createNaturalSpeaker, webAudioPlayer } from './ui/natural-speaker.ts';
+import { createNaturalSpeaker, type RemoteVoice } from './ui/natural-speaker.ts';
 import { createSpeaker } from './ui/speaker.ts';
 import { askButton, askSomeone } from './ui/caregiver-message.ts';
 import { startWarningCards, type WarningCard, type WarningCards } from './ui/warning-card.ts';
@@ -50,14 +50,31 @@ async function send(message: ContentToWorkerMessage): Promise<unknown> {
   return chrome.runtime.sendMessage(message);
 }
 
-/** Asks the service worker to read one shown answer in Gemini's natural voice (task 23.3). Any odd reply counts as a failure. */
-async function requestSpeech(text: string): Promise<SpeakReply> {
-  const reply = await send({ type: 'speak', text });
-  if (isObject(reply) && reply.ok === true && typeof reply.audio === 'string' && typeof reply.sampleRate === 'number') {
-    return { ok: true, audio: reply.audio, sampleRate: reply.sampleRate };
-  }
-  return { ok: false, problem: 'failed' };
-}
+/** The listeners of the natural voice, told when a speech-ended message comes from the service worker (task 24.1). */
+const speechEndedListeners: ((speechId: string) => void)[] = [];
+
+/**
+ * The natural voice for this tab (task 24.1): the service worker gets the audio from Gemini and
+ * has the offscreen document play it, so the tab asks, and never gets the audio. Any odd reply
+ * counts as a failure.
+ */
+const remoteVoice: RemoteVoice = {
+  async request(text, speechId) {
+    const reply = await send({ type: 'speak', text, speechId });
+    if (!isObject(reply)) return { ok: false, problem: 'failed' };
+    if (reply.ok === true) return { ok: true };
+    return { ok: false, problem: reply.problem === 'off' || reply.problem === 'muted' ? reply.problem : 'failed' };
+  },
+  stop() {
+    send({ type: 'stop-speech' }).catch(() => undefined);
+  },
+  async report() {
+    await send({ type: 'voice-problem', step: 'wait' });
+  },
+  onEnded(listener) {
+    speechEndedListeners.push(listener);
+  },
+};
 
 /**
  * Answers each offer-decision message with sendResponse(), even one that the link ignores,
@@ -72,7 +89,7 @@ async function requestSpeech(text: string): Promise<SpeakReply> {
  * times to the Watcher, with no reply (13.4). Other messages are left for the listeners of later tasks.
  */
 function listen(link: GovernorLink, overlay: Overlay | null, bubble: SpeechBubble | null): void {
-  chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (!isObject(message)) return false;
     if (message.type === 'ping') {
       sendResponse();
@@ -81,6 +98,11 @@ function listen(link: GovernorLink, overlay: Overlay | null, bubble: SpeechBubbl
     if (message.type === 'summon') {
       const source = message.source === 'shortcut' ? 'shortcut' : 'toolbar';
       sendResponse(bubble?.summon(source) ?? { summoned: false, pageKey: currentPageKey() });
+      return false;
+    }
+    if (message.type === 'speech-ended') {
+      // Only the extension's service worker says it (task 24.1).
+      if (sender.id === chrome.runtime.id && sender.tab === undefined && typeof message.speechId === 'string') for (const listener of speechEndedListeners) listener(message.speechId);
       return false;
     }
     if (message.type === 'settings-changed') {
@@ -173,7 +195,7 @@ async function start(): Promise<void> {
         // The tab never opens the microphone: the service worker records in the offscreen document (task 23.2).
         voice: voiceRequester(send),
         // With Gemini chosen, answers are read in Gemini's natural voice, and the rest locally (task 23.3).
-        speaker: createNaturalSpeaker({ local: createSpeaker(), useCloud: () => cloudChosen, request: requestSpeech, player: webAudioPlayer() }),
+        speaker: createNaturalSpeaker({ local: createSpeaker(), useCloud: () => cloudChosen, remote: remoteVoice }),
         settings: bubbleSettings(rawSettings),
         onAskSomeone: () => {
           askSomeone(document, send, (state) => bubble?.show(state)).catch(logContentError);

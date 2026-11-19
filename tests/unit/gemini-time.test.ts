@@ -1,17 +1,16 @@
 // Checks that Gemini gets enough time, and that each reason it didn't answer says the right thing
 // (tasks 22.7 and 22.8): the limits, the model order, the chain's time maths with Gemini first and
-// the Local_Fallback last, the first try's cap, and the reason text for each status. fetch is
+// the Local_Fallback last, the hedged requests (23.10), and the reason text for each status. fetch is
 // stubbed, so no test calls the real Gemini API. Criteria: 4.6, 4.7, 7.5, 7.14.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { helpDeadline, providerChain, providerDeadline } from '../../src/helper/chain.ts';
 import { cloudProvider } from '../../src/helper/cloud.ts';
 import { cloudHint } from '../../src/panel/ai.ts';
 import {
-  CLOUD_ATTEMPT_SHARE,
   CLOUD_BACKUP_MODEL_IDS,
-  CLOUD_FIRST_ATTEMPT_MS,
+  CLOUD_HEDGE_MS,
+  CLOUD_MAX_IN_FLIGHT,
   CLOUD_MODEL_ID,
-  CLOUD_RETRY_WAIT_MS,
   CLOUD_TIMEOUT_MS,
   FALLBACK_RESERVE_MS,
   HELP_TIMEOUT_MS,
@@ -32,20 +31,20 @@ afterEach(() => {
 });
 
 describe('the time limits', () => {
-  it('gives the first Gemini try 8 of its 20 seconds, inside a 35-second wait', () => {
-    expect({ HELP_TIMEOUT_MS, CLOUD_TIMEOUT_MS, FALLBACK_RESERVE_MS, ON_DEVICE_RESERVE_MS, CLOUD_ATTEMPT_SHARE, CLOUD_FIRST_ATTEMPT_MS, SLOW_WAIT_MS }).toEqual({
+  it('starts a hedged Gemini request every 2 of its 20 seconds, inside a 35-second wait', () => {
+    expect({ HELP_TIMEOUT_MS, CLOUD_TIMEOUT_MS, FALLBACK_RESERVE_MS, ON_DEVICE_RESERVE_MS, CLOUD_HEDGE_MS, CLOUD_MAX_IN_FLIGHT, SLOW_WAIT_MS }).toEqual({
       HELP_TIMEOUT_MS: 35_000,
       CLOUD_TIMEOUT_MS: 20_000,
       FALLBACK_RESERVE_MS: 2_000,
       ON_DEVICE_RESERVE_MS: 10_000,
-      CLOUD_ATTEMPT_SHARE: 0.7,
-      CLOUD_FIRST_ATTEMPT_MS: 8_000,
+      CLOUD_HEDGE_MS: 2_000,
+      CLOUD_MAX_IN_FLIGHT: 3,
       SLOW_WAIT_MS: 8_000,
     });
   });
 
-  it('tries the fast Flash-Lite model first, then the larger Flash models (22.8)', () => {
-    expect([CLOUD_MODEL_ID, ...CLOUD_BACKUP_MODEL_IDS]).toEqual(['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash']);
+  it('tries the fast Flash-Lite models first, then the larger Flash models (22.8, 23.10)', () => {
+    expect([CLOUD_MODEL_ID, ...CLOUD_BACKUP_MODEL_IDS]).toEqual(['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash']);
   });
 
   it('keeps all of CLOUD_TIMEOUT_MS for Gemini first, the on-device AI its turn, and the Local_Fallback its reserve', () => {
@@ -62,16 +61,18 @@ describe('the time limits', () => {
   });
 
   /** Runs the cloud provider on fake timers. `first` answers the first fetch; every other fetch hangs until stopped. */
-  async function stopTimes(first?: () => Response): Promise<number[]> {
+  async function stopTimes(first?: () => Response): Promise<{ starts: number[]; stops: number[] }> {
     const fake = installChromeFake();
     await fake.storage.local.set({ settings: { ...DEFAULT_SETTINGS, modelLocation: 'cloud', cloudApiKey: `AIza${'k'.repeat(35)}` } });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.useFakeTimers();
     const startedAt = Date.now();
     const stops: number[] = [];
+    const starts: number[] = [];
     let calls = 0;
     vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
       calls += 1;
+      starts.push(Date.now() - startedAt);
       if (calls === 1 && first !== undefined) return Promise.resolve(first());
       return new Promise((_resolve, reject) => {
         init.signal?.addEventListener('abort', () => {
@@ -83,18 +84,16 @@ describe('the time limits', () => {
     const settled = expect(cloudProvider.run('summary', pageOutline(), new AbortController().signal)).rejects.toThrow();
     await vi.advanceTimersByTimeAsync(CLOUD_TIMEOUT_MS);
     await settled;
-    return stops;
+    return { starts, stops };
   }
 
-  it("stops Gemini's first try after 8 s, then gives the two backups the other 12 s (22.8)", async () => {
-    expect(await stopTimes()).toEqual([8_000, 16_400, CLOUD_TIMEOUT_MS]);
+  it('starts a model every CLOUD_HEDGE_MS, at most 3 at once, and stops them all at CLOUD_TIMEOUT_MS (23.10)', async () => {
+    expect(await stopTimes()).toEqual({ starts: [0, 2_000, 4_000], stops: [CLOUD_TIMEOUT_MS, CLOUD_TIMEOUT_MS, CLOUD_TIMEOUT_MS] });
   });
 
-  it('caps the retry of a busy first model at CLOUD_FIRST_ATTEMPT_MS too (22.8)', async () => {
+  it('starts the next model at once after a busy reply, with no wait and no repeat (23.10)', async () => {
     const busy = (): Response => new Response(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE' } }), { status: 503 });
-    const stops = await stopTimes(busy);
-    expect(stops[0]).toBe(CLOUD_RETRY_WAIT_MS + CLOUD_FIRST_ATTEMPT_MS);
-    expect(stops.at(-1)).toBe(CLOUD_TIMEOUT_MS);
+    expect(await stopTimes(busy)).toEqual({ starts: [0, 0, 2_000, 4_000], stops: [CLOUD_TIMEOUT_MS, CLOUD_TIMEOUT_MS, CLOUD_TIMEOUT_MS] });
   });
 });
 

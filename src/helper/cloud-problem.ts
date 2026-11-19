@@ -3,7 +3,14 @@
 // Google's own words come only from the `error.status` and `error.message` fields of its JSON
 // error reply, cut to SAID_MAX characters, with the key and anything shaped like a key removed.
 // This file reads no chrome API and no import.meta.env, so tools/check-gemini.ts can import it.
+import { CLOUD_RETRY_CODES } from '../shared/constants.ts';
 import type { AnswerProblem, CloudProblem } from '../shared/messages.ts';
+
+/** Whether Gemini was slow or busy: it timed out, or sent an HTTP status in CLOUD_RETRY_CODES after every retry (task 23.9). */
+export function isSlowProblem(problem: CloudProblem | undefined): boolean {
+  if (problem === undefined) return false;
+  return problem.kind === 'timeout' || (problem.kind === 'http' && CLOUD_RETRY_CODES.includes(problem.code));
+}
 
 /** The most characters of Google's own words that are kept. */
 export const SAID_MAX = 200;
@@ -91,7 +98,7 @@ export function cloudError(message: string, problem: CloudProblem, retryAfterMs?
 }
 
 /** The answer checks, by the names that AnswerProblem gives them. */
-export const ANSWER_PROBLEMS: readonly AnswerProblem[] = ['schema', 'quote-marks', 'sentence-count', 'reading-grade', 'microsoft-mark'];
+export const ANSWER_PROBLEMS: readonly AnswerProblem[] = ['schema', 'quote-marks', 'sentence-count', 'reading-grade', 'microsoft-mark', 'evidence'];
 
 /** The error for an answer that failed an answer check. It names only the check, never the answer (22.4). */
 export function answerRejected(check: AnswerProblem): CloudError {

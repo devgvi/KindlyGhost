@@ -8,7 +8,7 @@ import { QUESTION_HISTORY_MAX } from '../shared/constants.ts';
 import { cleanQuestion } from '../shared/redact.ts';
 import type { HelpTask, OutlineField, PageOutline } from '../shared/types.ts';
 import type { AnyAnswer, QuestionInput } from './provider.ts';
-import { ANSWER_TAGS, HEADER_TIP, OUTLINE_TAGS, QUESTION_TAGS, REWRITE_INSTRUCTIONS, TASK_INSTRUCTIONS } from './text.ts';
+import { ANSWER_TAGS, EVIDENCE_RETRY, HEADER_TIP, OUTLINE_TAGS, QUESTION_TAGS, REWRITE_INSTRUCTIONS, TASK_INSTRUCTIONS } from './text.ts';
 
 type OutlineKey =
   | keyof PageOutline
@@ -26,7 +26,7 @@ const OUTLINE_KEYS = Object.keys({
   // What the User can act on comes before headings and body text (task 23.5). A dialog's own
   // `text` therefore comes after its buttons.
   domain: true, title: true, selector: true, label: true, type: true, autocomplete: true, required: true, filled: true,
-  kind: true, hasError: true, search: true, submit: true, header: true, host: true, cookie: true, widget: true, dialogs: true, forms: true,
+  kind: true, hasError: true, search: true, submit: true, header: true, host: true, cookie: true, widget: true, visible: true, dialogs: true, forms: true,
   fields: true, formErrors: true, buttons: true, links: true, headings: true, level: true, text: true,
 } satisfies Record<OutlineKey, true>);
 
@@ -58,7 +58,9 @@ export function helperPrompt(task: HelpTask, outline: PageOutline, question?: Qu
   const asked = task === 'question' ? `${QUESTION_TAGS.start}\n${questionJson(question ?? { question: '', history: [] })}\n${QUESTION_TAGS.end}\n\n` : '';
   // The "top right" tip only when the outline has a header or navigation part (task 23.6).
   const tip = task === 'question' && hasHeader(outline) ? `\n${HEADER_TIP}` : '';
-  return `${page}${asked}${TASK_INSTRUCTIONS[task]}${tip}`;
+  // The one retry of an answer whose quote was not in the outline says why (task 23.8).
+  const retry = task === 'question' && question?.retry === 'evidence' ? `\n${EVIDENCE_RETRY}` : '';
+  return `${page}${asked}${TASK_INSTRUCTIONS[task]}${tip}${retry}`;
 }
 
 /** Whether a button or link in the outline is marked `header`. */
@@ -69,7 +71,7 @@ function hasHeader(outline: PageOutline): boolean {
 /** The answer's fields, and only those in its schema. */
 function answerFields(answer: AnyAnswer): object {
   if ('steps' in answer) return { steps: answer.steps.map(({ selector, instruction }) => ({ selector, instruction })) };
-  if ('answer' in answer) return { answer: answer.answer, ...(answer.target === undefined ? {} : { target: answer.target }) };
+  if ('answer' in answer) return { evidence: answer.evidence, answer: answer.answer, ...(answer.target === undefined ? {} : { target: answer.target }) };
   return { purpose: answer.purpose, wants: answer.wants, ...(answer.extra === undefined ? {} : { extra: answer.extra }) };
 }
 

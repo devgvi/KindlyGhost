@@ -55,6 +55,9 @@ export const CLOUD_REJECTED_TEXT = {
   sentences: 'Gemini answered, but it used too many or too few sentences.',
   quotes: 'Gemini answered, but its quote marks did not match up.',
   mark: 'Gemini answered, but it used a name I must not show.',   // the answer check for marks (15.6)
+  // The evidence check (23.7). Since task 23.8 a failed quote gets a retry and then "I can't find
+  // that on this page.", so this line is only a calm stand-in that names no error.
+  evidence: "Gemini answered, but I couldn't check its answer on this page.",
 } as const;
 
 /**
@@ -97,6 +100,12 @@ export const ASK_LABEL = 'Ask me';
 
 /** The notice when no helper answered a question in time. */
 export const QUESTION_FAILED_MESSAGE = "I couldn't answer that. You can ask again, or stop and ask someone.";
+
+/**
+ * The one notice when no Gemini model answered a question because each was slow or busy (tasks
+ * 23.9 and 23.10). The question stays in the box, and no simple-rules answer shows in its place.
+ */
+export const QUESTION_BUSY_MESSAGE = 'Gemini is busy right now. Ask again in a minute.';
 
 /** Said after an answer that points at a part of the page with no label to quote, such as a message box. */
 export const MARKED_ON_PAGE = 'I marked it on the page.';

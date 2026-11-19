@@ -581,6 +581,84 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     - _Requirements: 4.3, 5.11, 6.2_
     - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
+  - [x] 23.7 Stop made-up answers and lost targets
+    - Add an `evidence` field to the question answer schema: a short quote (at most 12 words) copied from the Page_Outline that supports the answer, or an empty string when the answer is "I can't find that on this page." The answer check rejects an answer with a factual claim and no evidence, or whose evidence is not found in the outline (ignoring case and spaces). Rejected answers go to the next provider and then the "I can't find that on this page" fallback.
+    - When an answer quotes a label that matches exactly one control label in the outline, set the `target` from that control, even if the model left `target` empty.
+    - No rewrite for purpose answers: when the grade is within AI_GRADE_TOLERANCE, keep the original; rewrite only answers above it, and reject rewrites that lose a quoted label or key noun from the original.
+    - Look at BBC's real search markup (open https://www.bbc.co.uk/news in Playwright and print the search control's outer HTML, nothing else) and make the outline find it.
+    - Add the gov.uk payment case ("Where do I pay?" on the passport page must not claim card payment) and the Booking sign-in target case to `tools/real-sites.txt` expectations.
+    - _Requirements: 4.3, 5.11, 6.2_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 23.8 Make the evidence check fair, and never show an error for a rejected answer
+    - `tools/check-real-sites.ts` prints the evidence text of every answer rejected by the evidence check, and the nearest matching outline text, so the cause is visible.
+    - Match evidence more fairly: ignore case, punctuation, quotation marks, ellipses, and extra spaces, and accept a quote that comes from any outline text (title, headings, button and link labels, field labels, body text).
+    - When the evidence check rejects an answer, retry the same provider once with the reason ("Copy the quote exactly from the page outline, or leave it empty and say you can't find it."), inside the time limits. If the retry also fails the check, the Ghost shows "I can't find that on this page." and never shows an error for a rejected answer.
+    - Fix the `real-sites.txt` line parser so patterns may contain `|` (for example split on a tab or `" | "` with spaces only, or put the pattern last), and make BBC search accept `/search|menu/i`.
+    - Unit-test the fairer match, the retry, and the plain fallback sentence.
+    - _Requirements: 4.3, 5.11, 6.2_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 23.9 Fix the four problems from the third evidence run
+    - Evidence length: a quote of more than 12 words that really appears in the outline is accepted. Shorten it to its first 12 words before checking, instead of rejecting it. The BBC title case (18 words, found in the outline) must pass.
+    - Evidence wording: the instructions say that a quote is words copied from the page, never field names or keys of the outline (such as `required`, `label`, `type`). For "Is there anything I must fill in?", the evidence is a field label from the outline, or the quote is empty and the answer says nothing needs filling in. Reject evidence that looks like JSON (quotes, colons, braces), and retry as in 23.8.
+    - Reading grade: if a question answer passes every other check, but its grade is above AI_GRADE_TOLERANCE after the rewrite, keep it when the grade is at most 13, with the "Gemini's words are a bit hard, but I kept them." note, and show "I can't find that on this page." only above 13. A reading-grade rejection never shows as an error.
+    - Slow or busy Gemini: when every Gemini try times out or is busy for a question, the bubble says "Gemini is slow right now. You can ask again." (plain, no error codes), and the Local_Fallback sentence about turning an AI on shows only when no AI is chosen. The evidence retry is skipped when less than 6 seconds of the time remain.
+    - Unit-test each case, including the 18-word title quote, JSON-looking evidence, a grade-11 answer being kept, and the slow-Gemini sentence.
+    - _Requirements: 4.3, 4.6, 5.11, 7.14_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 23.10 Make a busy Gemini cost seconds, not the whole time limit
+    - Hedged requests in `src/helper/cloud-run.ts`: start the first model; if it hasn't answered after CLOUD_HEDGE_MS (about 2 s), start the next model in parallel (and a third after another CLOUD_HEDGE_MS), take the first answer that passes the checks, and abort the rest. A 429 or 5xx from one model starts the next one at once. Keep the limit of 3 requests in flight, and the CLOUD_TIMEOUT_MS total.
+    - Extend CLOUD_BACKUP_MODEL_IDS with other current stable Flash and Flash-Lite models from https://aistudio.google.com/docs/models (for example `gemini-3.1-flash-lite`), after checking each id against the page, with the date in a comment.
+    - A short-lived answer cache in the service worker (in memory, up to 20 entries, 10 minutes, keyed by Page_Key plus the normalized question or task, cleared on tab close): a repeated question gets the same answer at once. Never store field values (the outline has none) and never use the cache across Page_Keys. Document it in design.md's Helper section.
+    - When no Gemini model answers, a question shows "Gemini is busy right now. Ask again in a minute." with the question kept in the box, and does not show the simple-rules template as if it were an answer. The Page_Summary and Show_Me_Mode steps keep using the simple rules as before, with the "Answered with simple rules" label.
+    - Unit-test: a slow first model with a fast second (the second answers first and the first is aborted), all busy (the busy sentence), the cache hit and its limits, and that no more than 3 requests run at once. `tools/check-gemini.ts` prints each model's result when tried together.
+    - _Requirements: 7.5, 7.14_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+- [x] 24. Fixes from the first real use on lemonde.fr
+
+  - [x] 24.1 Play the Gemini voice from the offscreen document, and read each text once
+    - Chrome's autoplay rule blocks Web Audio in a page until the User clicks it, and the Alt+Shift+H shortcut isn't a page click, so after a shortcut the natural voice is blocked and the local voice reads; after a click the natural voice works. Move playback of the Gemini audio into the offscreen document (add the `AUDIO_PLAYBACK` reason to `ensureOffscreen()`), with the content script asking the service worker to play and stop.
+    - Read each text once: wait for the natural voice (up to the existing 4 s) before falling back to the local voice, and never start the local voice if the natural one is about to play. Stop and cancel exactly as today (close, pagehide, new text, setting off, stop button, Esc).
+    - The voice never reads status notes: the "Answered by" line, "Gemini is busy…" reasons, and the slow or busy sentence for a failed AI are shown, not spoken.
+    - Unit-test: the shortcut path plays through the offscreen document; no double reading; the notes are skipped; the fallback on error.
+    - _Requirements: 12.1, 12.2, 12.4, 12.5_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 24.2 Don't describe a banner or box that the User can't see
+    - On https://www.lemonde.fr/ the summary talked about a box in front of the page when nothing was visible. Probe the real page (Playwright, headless, print only the markup of dialog-like and consent elements, their size, position, opacity, `visibility`, `aria-hidden`, `inert`, and whether they are in the viewport; no clicks) with `tools/probe-markup.ts`, find why a hidden consent element counted, and fix the visibility test in the outline and the Local_Fallback's cookie and dialog rules. A dialog or banner counts only when it is rendered, at least partly in the viewport, not fully transparent, not `aria-hidden`, not `inert`, and not zero-sized.
+    - Gemini is told, in the outline, which dialogs are visible, and the Local_Fallback says nothing about a box that isn't visible.
+    - Add a fixture that models the Le Monde case and unit-test it. Add Le Monde to `tools/real-sites.txt` with an expectation that "What is this page for?" doesn't mention cookies when no banner is visible.
+    - _Requirements: 4.3, 5.11, 6.2_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 24.3 Make the AI on this computer testable, and say exactly what is missing
+    - The user's Chrome shows no model status at `chrome://on-device-internals`. On the settings page's AI helper section, show a diagnosis: the Chrome version, whether `LanguageModel` exists, the `availability()` result, the free-disk and hardware needs from Chrome's Prompt API documentation (https://developer.chrome.com/docs/ai/prompt-api), and one next step in plain words: update Chrome, turn on the flags (`chrome://flags/#optimization-guide-on-device-model` and `chrome://flags/#prompt-api-for-gemini-nano`, then restart Chrome) when `LanguageModel` is missing, press "Download the AI", or "can't run on this computer" with the reason.
+    - Check Chrome's current documentation for the Prompt API in extensions (Chrome 138 and later) and whether the offscreen document or the service worker can use it; make the on-device provider work in whichever context the real Chrome allows, and keep the other as a fallback.
+    - Make "Try just the AI on this computer" run a real prompt when the model is ready and report the time and the answer.
+    - Unit-test each diagnosis message with fakes.
+    - _Requirements: 7.1, 7.8, 7.9, 7.10, 7.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 24.4 Make the Gemini voice play after the keyboard shortcut, with a button that shows why it fails
+    - After 24.1 the user hears only the computer's robotic voice, so the Gemini voice fails or is too slow in the offscreen document. Add a "Try the voice" button in the settings page (next to "Read my words out loud") that asks Gemini for a short sentence, plays it through the same offscreen path, and shows each step's result in plain words: the speech request (status and time), the offscreen document (created or not, the reasons), the playback (started, ended, or the browser's error name and message), and the sound level seen.
+    - Play the audio with an `<audio>` element from a WAV Blob (keep Google's WAV header instead of stripping it) in the offscreen document, which is the playback path Chrome documents for `AUDIO_PLAYBACK`, and call `play()` after a `canplay`. Keep Web Audio only as a fallback, with `AudioContext.resume()`.
+    - The speaker reports why the natural voice failed to a debug field the settings page can read (last failure reason and time), and the local voice is used only after that.
+    - Keep the 4 second wait, but start the speech request as soon as the answer text is known, and show the answer text first, so a slow voice never delays the text.
+    - Unit-test the steps' reporting and the WAV Blob path with fakes.
+    - _Requirements: 12.1, 12.2, 12.4_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 24.5 Say the truth about "unavailable", and try the local AI the way people get it working
+    - `availability()` returning `unavailable` doesn't tell why, so the settings page must not claim a disk or graphics cause. Call `availability()` both with and without the expected input and output languages (en), show both results under "Details", and use the one that is not `unavailable` if they differ (pass the same options to `create()` and `prompt()` in the provider).
+    - For `unavailable`, show plain steps: "Chrome says it can't run the AI here. That may be wrong for your computer." Then: turn on the two flags (`chrome://flags/#optimization-guide-on-device-model` set to "Enabled BypassPerfRequirement", and `chrome://flags/#prompt-api-for-gemini-nano` set to "Enabled"), restart Chrome, open `chrome://components`, press "Check for update" on "Optimization Guide On Device Model", and press "Check again" here. Check the names and the steps against Chrome's current docs and the Chrome built-in AI debugging page, and update `docs/on-device-ai.md`.
+    - Copy buttons for the two flag addresses (clipboard) and a "Check again" button; the page still says the hardware needs, but as "Chrome's stated needs", not as the cause.
+    - Unit-test the messages for both outcomes.
+    - _Requirements: 7.1, 7.8, 7.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
 ## Notes
 
 - No optional tasks remain. Every task, including its tests, is required.
@@ -648,7 +726,16 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     { "id": 52, "tasks": ["23.3"] },
     { "id": 53, "tasks": ["23.4"] },
     { "id": 54, "tasks": ["23.5"] },
-    { "id": 55, "tasks": ["23.6"] }
+    { "id": 55, "tasks": ["23.6"] },
+    { "id": 56, "tasks": ["23.7"] },
+    { "id": 57, "tasks": ["23.8"] },
+    { "id": 58, "tasks": ["23.9"] },
+    { "id": 59, "tasks": ["23.10"] },
+    { "id": 60, "tasks": ["24.1"] },
+    { "id": 61, "tasks": ["24.2"] },
+    { "id": 62, "tasks": ["24.3"] },
+    { "id": 63, "tasks": ["24.4"] },
+    { "id": 64, "tasks": ["24.5"] }
   ]
 }
 ```

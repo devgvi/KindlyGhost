@@ -153,7 +153,7 @@ export type CloudProblem =
   | { kind: 'rejected'; check: AnswerProblem };
 
 /** Which answer check an AI_Model answer failed (design.md "Answer checks"). It holds no page text. */
-export type AnswerProblem = 'schema' | 'quote-marks' | 'sentence-count' | 'reading-grade' | 'microsoft-mark';
+export type AnswerProblem = 'schema' | 'quote-marks' | 'sentence-count' | 'reading-grade' | 'microsoft-mark' | 'evidence';
 
 /**
  * How an AI_Model answer that first scored above PLAIN_GRADE_MAX was used (task 22.6): "simpler"
@@ -168,7 +168,8 @@ export type HelpResult = { type: 'help-result'; requestId: string; cloudProblem?
   | { ok: true; task: 'steps'; steps: GuidanceStep[]; answeredBy: HelperName; answerNote?: AnswerNote }
   // target: only an outline selector (task 23.1); the content script drops it unless it matches one element
   | { ok: true; task: 'question'; answer: string; target?: QuestionTarget; answeredBy: HelperName; answerNote?: AnswerNote }
-  | { ok: false }
+  // slow: a question that no AI answered because Gemini was slow or busy every time (task 23.9)
+  | { ok: false; slow?: true }
 );
 
 /** Content script to service worker, for an Ambiguous_Case. */
@@ -207,6 +208,15 @@ export interface ModelRunMessage {
   timeoutMs: number;                             // the offscreen document aborts the prompt after this long
 }
 
+/** Service worker to offscreen document: what does `LanguageModel.availability()` say in your context? (task 24.3) */
+export interface ModelStatusMessage {
+  type: 'model-status';
+}
+
+export interface ModelStatusReply {
+  availability: 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'missing' | 'error';
+}
+
 export type ModelRunReply =
   | { ok: true; json: unknown }
   | { ok: false; error: string };                // the error's name only, never page text (design.md "Error Handling")
@@ -232,18 +242,115 @@ export type VoiceResult =
   | { ok: true; text: string }
   | { ok: false; problem: 'off' | 'no-permission' | 'busy' | 'failed' };
 /**
- * Content script to service worker (task 23.3): read this shown answer aloud with Gemini's
+ * Content script to service worker (task 23.3, 24.1): read this shown answer aloud with Gemini's
  * natural voice. The tab sends it only for a shown answer or Page_Summary, while "Read my words
- * out loud" is on and Gemini is chosen. The service worker checks the settings again.
+ * out loud" is on and Gemini is chosen. The service worker checks the settings again, gets the
+ * audio from Gemini, and has the offscreen document play it, so the audio never reaches the tab
+ * and Chrome's autoplay rule for Pages does not apply. The reply comes once the sound has started.
  */
 export interface SpeakMessage {
   type: 'speak';
   text: string;                                  // the shown answer text only, never the "Answered by" line
+  speechId: string;                              // the tab's name for this reading, so a late event for an older text is dropped
 }
-// audio: raw 16-bit little-endian mono PCM as base64; off: the settings don't allow it
+// off: the natural voice isn't set up, so the tab reads with the local voice; muted: "Read my
+// words out loud" is off, so nothing is read; failed: Gemini or the playing failed
 export type SpeakReply =
-  | { ok: true; audio: string; sampleRate: number }
-  | { ok: false; problem: 'off' | 'failed' };
+  | { ok: true }
+  | { ok: false; problem: 'off' | 'muted' | 'failed' };
+/** Content script to service worker: stop the natural voice for this tab now (a new text, a close, or a stop). */
+export interface StopSpeechMessage {
+  type: 'stop-speech';
+}
+/**
+ * Content script to service worker (task 24.4): the natural voice did not start in time, so the
+ * tab is about to read with the local voice. The service worker writes it down in
+ * `lastVoiceProblem`, and the reply says so, because the local voice starts only after that.
+ * It holds no free text from the tab.
+ */
+export interface VoiceProblemMessage {
+  type: 'voice-problem';
+  step: 'wait';
+}
+/** Caregiver_Panel to service worker (task 24.4): run the "Try the voice" test with a fixed sentence. */
+export interface TestVoiceMessage {
+  type: 'test-voice';
+}
+/** The step of the natural voice that failed. `wait` is the tab's wait for the first sound. */
+export type VoiceStep = 'request' | 'offscreen' | 'playback' | 'wait';
+/** Why the natural voice failed last, in chrome.storage.session under `lastVoiceProblem` (task 24.4). */
+export interface VoiceProblem {
+  step: VoiceStep;
+  detail: string;                                // the HTTP status, the error name and message, or '' for a wait; never the key
+  at: number;                                    // Date.now()
+}
+/**
+ * What each step of one reading did (task 24.4), for the "Try the voice" test and for the
+ * Speaker's own record of a failure. A step after the first failure has no entry.
+ */
+export interface VoiceTrace {
+  request: { ok: boolean; status?: number; error?: string; ms: number; model: string; voice: string; bytes: number };
+  offscreen?: { ok: boolean; created: boolean; reasons: string[]; error?: string };
+  playback?: { ok: boolean } & PlayDetail;
+  /** The first step that failed, or nothing when the voice works. */
+  failed?: { step: Exclude<VoiceStep, 'wait'>; detail: string };
+  /** A newer reading or a stop ended this one before it played. That is no failure. */
+  stopped?: true;
+}
+/** Service worker to content script: the natural voice that started for `speechId` has ended, or failed while playing. */
+export interface SpeechEndedMessage {
+  type: 'speech-ended';
+  speechId: string;
+}
+/**
+ * Service worker to offscreen document (task 24.1, 24.4): play this speech. Only the service
+ * worker may send it. The reply says `started` once sound plays, or `error`; the end comes later
+ * in an AudioEventMessage. With `untilEndMs`, which only the "Try the voice" test sends, the
+ * reply waits for the end of the sound, and no AudioEventMessage is sent.
+ */
+export interface PlayAudioMessage {
+  type: 'play-audio';
+  audio: string;                                 // a whole WAV file (16-bit mono PCM) as base64, which an <audio> element plays
+  sampleRate: number;
+  speechId: string;
+  tabId: number;                                 // the tab that asked, so the offscreen document names it in each event and in a stop
+  timeoutMs: number;                             // the offscreen document gives up on a start that takes longer
+  untilEndMs?: number;                           // the longest wait for the end of the sound, for the test only
+}
+/** Service worker to offscreen document: stop the sound of this tab now, with no event back. Another tab's sound goes on. */
+export interface StopAudioMessage {
+  type: 'stop-audio';
+  tabId: number;
+}
+/** What the offscreen document saw while it played one speech (task 24.4). */
+export interface PlayDetail {
+  /** The <audio> element, the Web Audio backup, or neither when nothing could play. */
+  via: 'audio-element' | 'web-audio' | 'none';
+  started: boolean;
+  ended: boolean;
+  /** The element's state ("playing", "paused", "ended") or the AudioContext's ("running", "suspended", "closed"). */
+  state: string;
+  /** The browser's error when the <audio> element could not play, even when the backup then did. */
+  errorName?: string;
+  errorMessage?: string;
+  startMs: number;                               // from the play message to the first sound
+  playMs: number;                                // from the first sound to its end, 0 until it ends
+}
+export interface PlayAudioReply {
+  event: 'started' | 'error';
+  detail?: PlayDetail;
+}
+/**
+ * Offscreen document to service worker: the sound for `speechId` ended, broke while playing, or
+ * was replaced by a newer one. The service worker passes it on to the tab, and keeps nothing,
+ * because it may have stopped and started again while the sound played.
+ */
+export interface AudioEventMessage {
+  type: 'audio-event';
+  event: 'ended' | 'error';
+  speechId: string;
+  tabId: number;
+}
 /**
  * Service worker to offscreen document: record one voice question (task 23.2). Only the service
  * worker may send it. The reply comes when the recording ends.
@@ -288,20 +395,25 @@ export type ContentToWorkerMessage =
   | ContactsMessage
   | VoiceStartMessage
   | VoiceStopMessage
-  | SpeakMessage;
+  | SpeakMessage
+  | StopSpeechMessage
+  | VoiceProblemMessage;
 
 export type WorkerToContentMessage =
   | SettingsChangedMessage
   | OfferDecisionMessage
   | PingMessage
   | SummonMessage
+  | SpeechEndedMessage
   | WarningEventMessage;
 
-export type WorkerToOffscreenMessage = ModelRunMessage | RecordStartMessage | RecordStopMessage;
+export type WorkerToOffscreenMessage = ModelRunMessage | ModelStatusMessage | RecordStartMessage | RecordStopMessage | PlayAudioMessage | StopAudioMessage;
 
-export type PanelToWorkerMessage = TestHelperMessage;
+export type OffscreenToWorkerMessage = AudioEventMessage;
 
-export type Message = ContentToWorkerMessage | WorkerToContentMessage | WorkerToOffscreenMessage | PanelToWorkerMessage;
+export type PanelToWorkerMessage = TestHelperMessage | TestVoiceMessage;
+
+export type Message = ContentToWorkerMessage | WorkerToContentMessage | WorkerToOffscreenMessage | OffscreenToWorkerMessage | PanelToWorkerMessage;
 
 /** The reply that each message type gets. */
 export interface ReplyMap {
@@ -319,10 +431,18 @@ export interface ReplyMap {
   'warning-event': void;
   contacts: ContactsReply;
   'model-run': ModelRunReply;
+  'model-status': ModelStatusReply;
   'test-helper': TestHelperReply;
   'voice-start': VoiceResult;
   'voice-stop': void;
   speak: SpeakReply;
+  'stop-speech': void;
+  'voice-problem': void;
+  'test-voice': VoiceTrace;
+  'speech-ended': void;
+  'play-audio': PlayAudioReply;
+  'stop-audio': void;
+  'audio-event': void;
   'record-start': RecordReply;
   'record-stop': void;
 }

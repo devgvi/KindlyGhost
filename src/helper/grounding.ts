@@ -51,6 +51,32 @@ export function groundTarget(selector: string | undefined, outline: PageOutline)
   return outline.dialogs.some((dialog) => dialog.selector === selector) ? { selector, label: '', fieldKind: null } : null;
 }
 
+/** The selectors of the controls in the outline whose label is this text, in any letter case. Each selector counts once. */
+function selectorsLabelled(label: string, outline: PageOutline): string[] {
+  const wanted = label.replace(/\s+/g, ' ').trim().toLowerCase();
+  const controls = [
+    ...outline.forms.flatMap((form) => [...form.fields, ...form.buttons]),
+    ...outline.dialogs.flatMap((dialog) => dialog.buttons),
+    ...outline.buttons,
+    ...outline.links,
+  ];
+  const found = controls.filter((control) => wanted !== '' && control.label.replace(/\s+/g, ' ').trim().toLowerCase() === wanted);
+  return [...new Set(found.map((control) => control.selector))];
+}
+
+/**
+ * The selector to point at for an answer (task 23.7): the control that a label quoted in the
+ * answer's text names, when exactly one control in the outline has that label. The model's own
+ * `target` stays when it names a control that a quoted label names too, or when no quoted label
+ * names exactly one control. When the two disagree, the quoted label wins.
+ */
+export function targetFromQuote(answer: string, selector: string | undefined, outline: PageOutline): string | undefined {
+  const quoted = Array.from(answer.matchAll(/["“]([^"”]+)["”]/g), (match) => selectorsLabelled(match[1] as string, outline));
+  const named = quoted.flatMap((found) => (found.length === 1 ? found : []));
+  if (named.length === 0 || (selector !== undefined && named.includes(selector))) return selector;
+  return named[0];
+}
+
 /** The one element that the selector matches, or null when it matches none or several, or is not valid CSS. */
 export function onlyMatch(root: ParentNode, selector: string): Element | null {
   try {

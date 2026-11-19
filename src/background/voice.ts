@@ -5,11 +5,37 @@
 // instructions, and drops it. The tab gets the heard words, cleaned by cleanQuestion(), and
 // never the audio.
 import { cloudSpeak, cloudTranscribe } from '../helper/cloud.ts';
+import { tidySaid } from '../helper/cloud-problem.ts';
 import { speechText } from '../helper/cloud-request.ts';
-import { ensureOffscreen, type OffscreenUse } from '../helper/on-device.ts';
-import { CLOUD_TIMEOUT_MS, SPEECH_TIMEOUT_MS, VOICE_MAX_MS, VOICE_SILENCE_MS } from '../shared/constants.ts';
-import type { RecordReply, RecordStartMessage, RecordStopMessage, SpeakMessage, SpeakReply, VoiceResult } from '../shared/messages.ts';
-import type { Pcm } from '../shared/pcm.ts';
+import type { SpeechResult } from '../helper/cloud-run.ts';
+import { ensureOffscreen, ensureOffscreenInfo, OFFSCREEN_PATH, type OffscreenInfo, type OffscreenUse } from '../helper/on-device.ts';
+import {
+  CLOUD_TIMEOUT_MS,
+  PLAYBACK_START_MS,
+  SPEECH_MODEL_ID,
+  SPEECH_TIMEOUT_MS,
+  SPEECH_VOICE_NAME,
+  VOICE_MAX_MS,
+  VOICE_SILENCE_MS,
+  VOICE_TEST_END_MS,
+  VOICE_TEST_SENTENCE,
+} from '../shared/constants.ts';
+import type {
+  AudioEventMessage,
+  PlayAudioMessage,
+  PlayDetail,
+  RecordReply,
+  RecordStartMessage,
+  RecordStopMessage,
+  SpeakMessage,
+  SpeakReply,
+  SpeechEndedMessage,
+  StopAudioMessage,
+  VoiceProblem,
+  VoiceProblemMessage,
+  VoiceResult,
+  VoiceTrace,
+} from '../shared/messages.ts';
 import { cleanQuestion } from '../shared/redact.ts';
 import { readSettings, talkToMeOn } from '../shared/settings.ts';
 import { readLocal } from './storage.ts';
@@ -87,17 +113,43 @@ export async function stopVoiceForTab(tabId: number | undefined, cancel: boolean
 }
 
 // ---------------------------------------------------------------------------------------------
-// The natural voice (task 23.3; 12.1, 12.2). A tab's speak message carries one shown answer.
-// The service worker asks Gemini's speech model once, with the saved key, for at most
-// SPEECH_TIMEOUT_MS, and replies with raw PCM. On any problem the reply says so, and the tab
-// reads the text with a local voice.
+// The natural voice (task 23.3, 24.1, 24.4; 12.1, 12.2). A tab's speak message carries one shown
+// answer. The service worker asks Gemini's speech model once, with the saved key, for at most
+// SPEECH_TIMEOUT_MS, and has the offscreen document play the WAV file, which needs no click on
+// the Page. The offscreen document opens while Gemini works, so the two waits overlap. The reply
+// to the tab comes when the sound has started, and the tab never gets the audio. On any problem
+// the service worker writes down why (`lastVoiceProblem`) before the reply says so, and the tab
+// then reads the text with a local voice. Each tab has at most one reading: a newer text, a
+// stop-speech, or a closed tab ends the one before. The "Try the voice" button in the settings
+// page runs the very same steps (runSpeech) with a fixed sentence.
 
 export interface SpeakDeps {
   readSettings: () => Promise<unknown>;
-  speak: (text: string, signal: AbortSignal) => Promise<Pcm>;
+  speak: (text: string, signal: AbortSignal) => Promise<SpeechResult>;
+  ensureOffscreen: (use: OffscreenUse) => Promise<OffscreenInfo>;
+  /** Sends play-audio to the offscreen document, and gives its reply. */
+  play: (message: PlayAudioMessage) => Promise<unknown>;
+  stopAudio: (tabId: number) => Promise<unknown>;
+  tellTab: (tabId: number, message: SpeechEndedMessage) => Promise<unknown>;
+  /** Writes down why the natural voice failed last, or with null that it works. */
+  writeProblem: (problem: VoiceProblem | null) => Promise<void>;
 }
 
-const REAL_SPEAK: SpeakDeps = { readSettings: REAL.readSettings, speak: cloudSpeak };
+const REAL_SPEAK: SpeakDeps = {
+  readSettings: REAL.readSettings,
+  speak: cloudSpeak,
+  ensureOffscreen: ensureOffscreenInfo,
+  play: (message) => chrome.runtime.sendMessage(message),
+  stopAudio: (tabId) => chrome.runtime.sendMessage({ type: 'stop-audio', tabId } satisfies StopAudioMessage),
+  tellTab: (tabId, message) => chrome.tabs.sendMessage(tabId, message),
+  writeProblem: async (problem) => {
+    if (problem === null) await chrome.storage.session.remove('lastVoiceProblem');
+    else await chrome.storage.session.set({ lastVoiceProblem: problem });
+  },
+};
+
+/** The newest speechId that each tab asked for, until its sound ends or is stopped. */
+const wanted = new Map<number, string>();
 
 /** Whether the saved settings allow the natural voice: "Read my words out loud" on, Gemini chosen, and a key saved. */
 export function speechAllowed(raw: unknown): boolean {
@@ -105,18 +157,211 @@ export function speechAllowed(raw: unknown): boolean {
   return settings.voiceOutput && settings.modelLocation === 'cloud' && settings.cloudApiKey !== '';
 }
 
-/** Answers a tab's speak message with the answer read aloud, or with why there is no audio. */
+/** The name of an error and its message, in one line with no key. */
+function describeError(error: unknown): string {
+  if (typeof error !== 'object' || error === null) return 'Error';
+  const { name, message } = error as { name?: unknown; message?: unknown };
+  const label = typeof name === 'string' && name !== '' ? name : 'Error';
+  // A cloud error's message is the whole reason, such as "HTTP 404", and its name is only "CloudError".
+  if (label === 'CloudError' && typeof message === 'string') return tidySaid(message, '');
+  return tidySaid(typeof message === 'string' && message !== '' ? `${label}: ${message}` : label, '');
+}
+
+/** What the offscreen document said about the sound, with every field checked. Anything else counts as no reply. */
+function playbackOf(reply: unknown): { event: 'started' | 'error' | 'none'; detail: PlayDetail } {
+  const none: PlayDetail = { via: 'none', started: false, ended: false, state: '', startMs: 0, playMs: 0, errorName: 'NoReply' };
+  if (typeof reply !== 'object' || reply === null) return { event: 'none', detail: none };
+  const value = reply as { event?: unknown; detail?: unknown };
+  const event = value.event === 'started' ? 'started' : 'error';
+  const raw = (typeof value.detail === 'object' && value.detail !== null ? value.detail : {}) as Record<string, unknown>;
+  const text = (field: unknown): string | undefined => (typeof field === 'string' ? tidySaid(field, '') : undefined);
+  const count = (field: unknown): number => (typeof field === 'number' && Number.isFinite(field) ? Math.max(0, Math.round(field)) : 0);
+  const via = raw.via === 'audio-element' || raw.via === 'web-audio' ? raw.via : 'none';
+  const errorName = text(raw.errorName);
+  const errorMessage = text(raw.errorMessage);
+  return {
+    event,
+    detail: {
+      via,
+      started: event === 'started',
+      ended: raw.ended === true,
+      state: text(raw.state) ?? '',
+      startMs: count(raw.startMs),
+      playMs: count(raw.playMs),
+      ...(errorName === undefined ? (event === 'error' && raw.started !== true ? { errorName: 'NoReply' } : {}) : { errorName }),
+      ...(errorMessage === undefined || errorMessage === '' ? {} : { errorMessage }),
+    },
+  };
+}
+
+interface SpeechRun {
+  speechId: string;
+  tabId: number;
+  /** For the test: wait this long for the end of the sound. */
+  untilEndMs?: number;
+  /** Whether this reading is still the one that its tab wants. */
+  stillWanted: () => boolean;
+}
+
+/**
+ * The three steps of one reading, in order: the speech request, the offscreen document, and the
+ * playing. The offscreen document opens while the request runs. The trace holds what each step
+ * did, and `failed` names the first one that broke. `stopped` is set when a newer reading or a
+ * stop ended this one, which is no failure.
+ */
+async function runSpeech(text: string, run: SpeechRun, deps: SpeakDeps): Promise<VoiceTrace> {
+  const began = Date.now();
+  const opening = deps.ensureOffscreen('speak').then(
+    (info) => ({ info }),
+    (error: unknown) => ({ error }),
+  );
+  const trace: VoiceTrace = { request: { ok: false, ms: 0, model: SPEECH_MODEL_ID, voice: SPEECH_VOICE_NAME, bytes: 0 } };
+  let speech: SpeechResult;
+  try {
+    speech = await deps.speak(text, AbortSignal.timeout(SPEECH_TIMEOUT_MS));
+    trace.request = { ...trace.request, ok: true, status: speech.status, ms: Date.now() - began, bytes: speech.bytes };
+  } catch (error) {
+    const detail = describeError(error);
+    const code = (error as { problem?: { kind?: unknown; code?: unknown } } | null)?.problem;
+    trace.request = { ...trace.request, ms: Date.now() - began, error: detail, ...(code?.kind === 'http' && typeof code.code === 'number' ? { status: code.code } : {}) };
+    trace.failed = { step: 'request', detail };
+    return trace;
+  }
+  const opened = await opening;
+  if ('error' in opened) {
+    const detail = describeError(opened.error);
+    trace.offscreen = { ok: false, created: false, reasons: [], error: detail };
+    trace.failed = { step: 'offscreen', detail };
+    return trace;
+  }
+  trace.offscreen = { ok: true, created: opened.info.created, reasons: opened.info.reasons };
+  if (!run.stillWanted()) return { ...trace, stopped: true };
+  const message: PlayAudioMessage = {
+    type: 'play-audio',
+    audio: speech.audio,
+    sampleRate: speech.sampleRate,
+    speechId: run.speechId,
+    tabId: run.tabId,
+    timeoutMs: PLAYBACK_START_MS,
+    ...(run.untilEndMs === undefined ? {} : { untilEndMs: run.untilEndMs }),
+  };
+  const send = async (): Promise<unknown> => {
+    try {
+      return await deps.play(message);
+    } catch {
+      return undefined;
+    }
+  };
+  let reply = await send();
+  if (reply === undefined) {
+    // Chrome closes a document that has the AUDIO_PLAYBACK reason after 30 seconds without sound,
+    // so one more try opens it again.
+    try {
+      const again = await deps.ensureOffscreen('speak');
+      trace.offscreen = { ok: true, created: trace.offscreen.created || again.created, reasons: again.reasons.length > 0 ? again.reasons : trace.offscreen.reasons };
+    } catch (error) {
+      const detail = describeError(error);
+      trace.offscreen = { ok: false, created: false, reasons: [], error: detail };
+      trace.failed = { step: 'offscreen', detail };
+      return trace;
+    }
+    if (!run.stillWanted()) return { ...trace, stopped: true };
+    reply = await send();
+  }
+  const { event, detail } = playbackOf(reply);
+  const ok = event === 'started' && detail.started && (run.untilEndMs === undefined || detail.ended);
+  trace.playback = { ok, ...detail };
+  if (!ok) {
+    const said = detail.errorName === undefined ? 'NotEnded' : detail.errorMessage === undefined ? detail.errorName : `${detail.errorName}: ${detail.errorMessage}`;
+    trace.failed = { step: 'playback', detail: said };
+  }
+  return trace;
+}
+
+/** Writes down the failure of a trace, or clears the last one when the voice worked. Never throws. */
+async function recordTrace(trace: VoiceTrace, deps: Pick<SpeakDeps, 'writeProblem'>): Promise<void> {
+  const problem: VoiceProblem | null = trace.failed === undefined ? null : { step: trace.failed.step, detail: trace.failed.detail, at: Date.now() };
+  await deps.writeProblem(problem).catch(() => undefined);
+}
+
+/** Answers a tab's speak message with the answer read aloud, or with why there is no sound. */
 export async function answerSpeak(message: SpeakMessage, sender: chrome.runtime.MessageSender, deps: SpeakDeps = REAL_SPEAK): Promise<SpeakReply> {
-  if (sender.tab?.id === undefined || typeof message.text !== 'string') return { ok: false, problem: 'failed' };
-  if (!speechAllowed(await deps.readSettings())) return { ok: false, problem: 'off' };
+  const tabId = sender.tab?.id;
+  if (tabId === undefined || typeof message.text !== 'string' || typeof message.speechId !== 'string' || message.speechId === '') {
+    return { ok: false, problem: 'failed' };
+  }
+  const { speechId } = message;
+  wanted.set(tabId, speechId);
+  const current = (): boolean => wanted.get(tabId) === speechId;
+  const settings = await deps.readSettings();
+  // "Read my words out loud" off means silence, so the tab must not read with its own voice either.
+  if (!readSettings(settings).voiceOutput) return { ok: false, problem: 'muted' };
+  if (!speechAllowed(settings)) return { ok: false, problem: 'off' };
   const text = speechText(message.text);
   if (text === '') return { ok: false, problem: 'failed' };
   try {
-    const { audio, sampleRate } = await deps.speak(text, AbortSignal.timeout(SPEECH_TIMEOUT_MS));
-    return { ok: true, audio, sampleRate };
+    const trace = await runSpeech(text, { speechId, tabId, stillWanted: current }, deps);
+    if (trace.stopped === true || !current()) {
+      // A stop that came while the sound started wins.
+      if (trace.stopped !== true) await deps.stopAudio(tabId).catch(() => undefined);
+      return { ok: false, problem: 'failed' };
+    }
+    // The failure is written down before the reply, and the tab reads with its own voice only after the reply.
+    await recordTrace(trace, deps);
+    return trace.failed === undefined ? { ok: true } : { ok: false, problem: 'failed' };
   } catch {
     return { ok: false, problem: 'failed' };
   }
+}
+
+/**
+ * Answers the settings page's "Try the voice" button: asks Gemini for the fixed test sentence,
+ * has the offscreen document play it, and says what each step did. Only the settings page may
+ * ask. It needs Gemini and a saved key, and it ignores "Read my words out loud", because it
+ * tests the voice and not the setting. Its outcome is written down like any other reading's.
+ */
+export async function answerTestVoice(deps: SpeakDeps = REAL_SPEAK): Promise<VoiceTrace> {
+  const settings = readSettings(await deps.readSettings());
+  if (settings.modelLocation !== 'cloud' || settings.cloudApiKey === '') {
+    return { request: { ok: false, ms: 0, model: SPEECH_MODEL_ID, voice: SPEECH_VOICE_NAME, bytes: 0, error: 'NoKey' }, failed: { step: 'request', detail: 'NoKey' } };
+  }
+  const trace = await runSpeech(VOICE_TEST_SENTENCE, { speechId: 'voice-test', tabId: -1, untilEndMs: VOICE_TEST_END_MS, stillWanted: () => true }, deps);
+  await recordTrace(trace, deps);
+  return trace;
+}
+
+/** A tab says that the natural voice did not start in time. It is written down before the reply, so the tab reads locally only after that. */
+export async function answerVoiceProblem(message: VoiceProblemMessage, deps: Pick<SpeakDeps, 'writeProblem'> = REAL_SPEAK): Promise<void> {
+  if (message.step !== 'wait') return;
+  await deps.writeProblem({ step: 'wait', detail: '', at: Date.now() }).catch(() => undefined);
+}
+
+/** Ends the tab's reading: a stop-speech, a close, or a new document. Another tab's sound goes on. */
+export async function stopSpeechForTab(tabId: number | undefined, deps: Pick<SpeakDeps, 'stopAudio'> = REAL_SPEAK): Promise<void> {
+  if (tabId === undefined) return;
+  wanted.delete(tabId);
+  await deps.stopAudio(tabId).catch(() => undefined);
+}
+
+/**
+ * The offscreen document says that a sound ended, broke, or was replaced. Only the extension's
+ * own offscreen document may say so (not a tab, not another page). The tab that it names gets
+ * a speech-ended message, which the tab ignores unless the speechId is its newest.
+ */
+export async function answerAudioEvent(message: AudioEventMessage, sender: chrome.runtime.MessageSender, deps: Pick<SpeakDeps, 'tellTab'> = REAL_SPEAK): Promise<void> {
+  if (!fromOffscreen(sender) || typeof message.speechId !== 'string' || typeof message.tabId !== 'number') return;
+  if (wanted.get(message.tabId) === message.speechId) wanted.delete(message.tabId);
+  await deps.tellTab(message.tabId, { type: 'speech-ended', speechId: message.speechId }).catch(() => undefined);
+}
+
+/** Whether a message comes from this extension's offscreen document. */
+export function fromOffscreen(sender: chrome.runtime.MessageSender): boolean {
+  return sender.id === chrome.runtime.id && sender.tab === undefined && sender.url === chrome.runtime.getURL(OFFSCREEN_PATH);
+}
+
+/** Forgets every reading. For tests. */
+export function resetSpeech(): void {
+  wanted.clear();
 }
 
 /** Forgets the recording tab. For tests. */

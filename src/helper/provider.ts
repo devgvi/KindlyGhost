@@ -12,9 +12,18 @@ export interface ModelProvider {
    * Answers one task about the outline. The result is the answer's parsed JSON, not yet
    * checked: the router passes it to checkAnswer() before using it. The call rejects on an
    * error and when the signal aborts. The cloud provider calls onModel with the id of the
-   * Gemini model that answered, for the Caregiver_Panel's test result (22.5).
+   * Gemini model that answered, for the Caregiver_Panel's test result (22.5). `accept` is the
+   * router's own check: the cloud provider uses it to pick, among its hedged requests, the first
+   * answer that passes (task 23.10). Other providers ignore it.
    */
-  run(task: HelpTask, outline: PageOutline, signal: AbortSignal, onModel?: (model: string) => void, question?: QuestionInput): Promise<unknown>;
+  run(
+    task: HelpTask,
+    outline: PageOutline,
+    signal: AbortSignal,
+    onModel?: (model: string) => void,
+    question?: QuestionInput,
+    accept?: (raw: unknown) => boolean,
+  ): Promise<unknown>;
   /**
    * Asks once more for the same answer in simpler words, for an answer that failed only on its
    * reading grade (task 22.6). The request holds the fixed instructions and the earlier checked
@@ -27,12 +36,21 @@ export interface ModelProvider {
 export interface QuestionInput {
   question: string;
   history: readonly QuestionTurn[];
+  /** Set only in the one retry of an answer whose evidence was not in the outline (task 23.8). */
+  retry?: 'evidence';
 }
 
-/** The answer to a typed question: 1 to 3 sentences, and the outline selector of the one element that answers it, if any. */
+/**
+ * The answer to a typed question: 1 to 3 sentences, the outline selector of the one element that
+ * answers it, if any, and the evidence (task 23.7): a short quote of at most EVIDENCE_WORDS_MAX
+ * words, copied from the outline, that supports the answer. It is empty only for an answer that
+ * says it can't find the thing. checkAnswer() rejects any other answer whose evidence is empty or
+ * is not in the outline, and no bubble shows the evidence.
+ */
 export interface QuestionAnswer {
   answer: string;
   target?: string;
+  evidence: string;
 }
 
 /** What the Page is for and what it wants, one sentence each. The Page_Summary joins them. */
@@ -68,6 +86,9 @@ export type JsonSchema =
       readonly additionalProperties: false;
     };
 
+/** The most words in a question answer's `evidence` (task 23.7). */
+export const EVIDENCE_WORDS_MAX = 12;
+
 const TEXT: JsonSchema = { type: 'string' };
 
 /** The JSON schema of each task's answer. Gemini keeps the property order given here. */
@@ -97,8 +118,9 @@ export const ANSWER_SCHEMAS: Readonly<Record<HelpTask, JsonSchema>> = {
   },
   question: {
     type: 'object',
-    properties: { answer: TEXT, target: TEXT },
-    required: ['answer'],
+    // The evidence comes first, so the model quotes the page before it writes its answer.
+    properties: { evidence: TEXT, answer: TEXT, target: TEXT },
+    required: ['evidence', 'answer'],
     additionalProperties: false,
   },
 };

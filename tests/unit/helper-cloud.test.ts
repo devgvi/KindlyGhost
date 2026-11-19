@@ -11,7 +11,7 @@ import { CLOUD_STUB_BUILD_MODE, CLOUD_STUB_ORIGIN, GEMINI_ORIGIN } from '../../s
 import { cloudProblemOf, SAID_MAX } from '../../src/helper/cloud-problem.ts';
 import { CLOUD_URL, cloudProvider } from '../../src/helper/cloud.ts';
 import { ANSWER_SCHEMAS } from '../../src/helper/provider.ts';
-import { CLOUD_BACKUP_MODEL_IDS, CLOUD_MODEL_ID, CLOUD_RETRY_WAIT_MS, CLOUD_TIMEOUT_MS } from '../../src/shared/constants.ts';
+import { CLOUD_BACKUP_MODEL_IDS, CLOUD_MAX_IN_FLIGHT, CLOUD_MODEL_ID, CLOUD_TIMEOUT_MS } from '../../src/shared/constants.ts';
 import { cloudProblemText } from '../../src/ui/answered-by.ts';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import { installChromeFake } from '../support/chrome-fake.ts';
@@ -90,7 +90,7 @@ describe('cloudProvider', () => {
     expect(cloudProblemOf(await run().catch((caught: unknown) => caught))).toEqual({ kind: 'http', code: 400 });
   });
 
-  it('splits CLOUD_TIMEOUT_MS between the models and stops at its end (22.5)', async () => {
+  it('starts hedged requests within CLOUD_TIMEOUT_MS and stops them all at its end (22.5, 23.10)', async () => {
     vi.useFakeTimers();
     const startedAt = Date.now();
     let stoppedAt = 0;
@@ -105,36 +105,34 @@ describe('cloudProvider', () => {
     await vi.advanceTimersByTimeAsync(CLOUD_TIMEOUT_MS);
     await settled;
     expect(stoppedAt - startedAt).toBeLessThanOrEqual(CLOUD_TIMEOUT_MS);
-    expect(urls()).toEqual(MODELS.map((model) => modelUrl(model)));   // a slow model gets no retry; each backup gets its turn
+    // A slow model gets no retry; the next ones start beside it, at most CLOUD_MAX_IN_FLIGHT at once.
+    expect(urls()).toEqual(MODELS.slice(0, CLOUD_MAX_IN_FLIGHT).map((model) => modelUrl(model)));
   });
 
-  it('stops at once when the chain aborts, even between tries (22.5)', async () => {
-    fetchMock.mockImplementation(async () => busyReply());
+  it('stops at once when the chain aborts (22.5)', async () => {
+    fetchMock.mockResolvedValueOnce(busyReply()).mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError')));
+        }),
+    );
     const chain = new AbortController();
     const result = run(chain.signal);
-    setTimeout(() => chain.abort(), 100);                                 // during the wait before the retry
+    setTimeout(() => chain.abort(), 100);
     const startedAt = Date.now();
     expect(cloudProblemOf(await result.catch((caught: unknown) => caught))).toMatchObject({ kind: 'http', code: 503 });
-    expect(Date.now() - startedAt).toBeLessThan(CLOUD_RETRY_WAIT_MS);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('retries a busy model once, then answers (22.5)', async () => {
+  it('starts the next model after a busy one, and skips a backup Google no longer has (22.5, 23.10)', async () => {
     fetchMock.mockResolvedValueOnce(busyReply());
     const models: string[] = [];
     expect(await run(undefined, (model) => models.push(model))).toEqual(GOOD);
-    expect(urls()).toEqual([modelUrl(CLOUD_MODEL_ID), modelUrl(CLOUD_MODEL_ID)]);
-    expect(models).toEqual([CLOUD_MODEL_ID]);
-  });
-
-  it('tries the backup models after the retry, and skips a backup Google no longer has (22.5)', async () => {
-    fetchMock.mockResolvedValueOnce(busyReply()).mockResolvedValueOnce(busyReply());
-    const models: string[] = [];
-    expect(await run(undefined, (model) => models.push(model))).toEqual(GOOD);
-    expect(urls()).toEqual([CLOUD_MODEL_ID, CLOUD_MODEL_ID, CLOUD_BACKUP_MODEL_IDS[0]].map((model) => modelUrl(model as string)));
+    expect(urls()).toEqual([CLOUD_MODEL_ID, CLOUD_BACKUP_MODEL_IDS[0]].map((model) => modelUrl(model as string)));
     expect(models).toEqual([CLOUD_BACKUP_MODEL_IDS[0]]);
     fetchMock.mockClear();
-    fetchMock.mockResolvedValueOnce(busyReply()).mockResolvedValueOnce(busyReply()).mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    fetchMock.mockResolvedValueOnce(busyReply()).mockResolvedValueOnce(new Response('{}', { status: 404 }));
     expect(await run(undefined, (model) => models.push(model))).toEqual(GOOD);
     expect(models).toEqual([CLOUD_BACKUP_MODEL_IDS[0], CLOUD_BACKUP_MODEL_IDS[1]]);
   });
@@ -151,7 +149,7 @@ describe('cloudProvider', () => {
   it('says Gemini is busy when every try is busy (22.5)', async () => {
     fetchMock.mockImplementation(async () => busyReply());
     const problem = cloudProblemOf(await run().catch((caught: unknown) => caught));
-    expect(fetchMock).toHaveBeenCalledTimes(MODELS.length + 1);
+    expect(fetchMock).toHaveBeenCalledTimes(MODELS.length);          // each model once, with no repeat
     expect(problem).toMatchObject({ kind: 'http', code: 503 });
     expect(problem && cloudProblemText(problem)).toBe('Gemini is busy right now.');
   });
