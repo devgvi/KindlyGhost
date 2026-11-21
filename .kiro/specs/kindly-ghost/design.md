@@ -417,6 +417,7 @@ interface Speaker {
 - Start (12.1, 12.11): when new text is shown on a Visible_Page, `speak()` calls `speechSynthesis.cancel()` and then speaks one new utterance, with no queue. The Speaker keeps a reference to the utterance until its `end` or `error` event, so Chrome does not drop the utterance's events.
 - Stop (12.5, 12.6): `stop()` calls `speechSynthesis.cancel()`. It runs on the stop-speaking button, which leaves the bubble open and the setting unchanged, and when the bubble closes, on `pagehide`, when Voice_Output turns off, and when the service worker reports after a `visibilitychange` that the Page is no longer a Visible_Page.
 - Hidden Pages (12.12): new text on a Page that is not a Visible_Page is not read. When the Page becomes a Visible_Page, the Speaker reads the text that the bubble shows at that moment.
+- Gemini's voice (task 24.6): with Gemini chosen and "Read my words out loud" on, `createNaturalSpeaker()` sends every spoken text to the service worker's `speak` message, not only answers. The waiting message and "Still working on it." are not spoken (`spokenText()` is empty for them). Only `spokenText()` goes out (at most SPEECH_MAX_CHARS, never the "Answered by" line, the notes, or settings text). The audio of fixed sentences (the offer and the notices) is kept in a `ClipCache` in the service worker (up to 30 clips, keyed by voice and exact text, gone when the service worker restarts), and a `warm-voice` message fetches the offer's clip while the offer is shown, without playing it. Page-dependent answers are not kept there. `localVoiceFallback` (default off) decides what a failed Gemini voice does: off means silence, the text stays on screen, and the reason is still written to `lastVoiceProblem`; on means the local voice reads once. Without Gemini chosen, the local voice reads as before and the setting is ignored. Stop, close, Esc, `pagehide`, a new text, and the setting turned off still end everything, and the two voices never play together.
 - Key Decision 4's open point: if the spike shows that `speak()` fails without user activation, the `Speaker` interface wraps `chrome.tts`, through the service worker, with voices whose `remote` is `false`.
 
 Covers 12.1 to 12.6, 12.11, and 12.12.
@@ -516,7 +517,7 @@ type ClosedWarnings = Record<string, Partial<Record<WarningType, number>>>;   //
 interface CaregiverMessage { text: string; links: { via: 'email' | 'sms'; href: string }[]; missing: ('email address' | 'phone number')[] }  // Message_Preview, never stored
 
 interface Settings {                           // [local] every field, under the `settings` key
-  offerBudget: number; hesitationMs: number; abandonMs: number; voiceOutput: boolean; textSize: number;
+  offerBudget: number; hesitationMs: number; abandonMs: number; voiceOutput: boolean; localVoiceFallback: boolean; textSize: number;
   quietMode: boolean; modelLocation: ModelLocation; cloudApiKey: string;
   caregiver: { name: string; email: string; phone: string };
 }
@@ -607,7 +608,7 @@ interface TabRecord {                          // [session] per tab
 | WARNING_TYPE_LABELS | lookalike-site: "Possible fake copy of a real site"; tech-support: "Looks like a fake computer warning"; each Stretch_Warning module adds its own | text per warning type | Fixed | 10.6 |
 | WARNING_HISTORY_MAX | 1,000 | entries | Fixed | 10.5 |
 | CLOUD_KEY_PATTERN | `^AIza[0-9A-Za-z_-]{35}$`, the 39-character Google API key format | pattern | Fixed | 13.6 |
-| DEFAULT_SETTINGS | offerBudget 3, hesitationMs HESITATION_MS, abandonMs ABANDON_MS, voiceOutput false (so the Ghost never starts talking unannounced), textSize 100, quietMode false, modelLocation 'on-device', cloudApiKey and the caregiver name, email, and phone empty | `Settings` | Offer_Budget 0 to 10, Text_Size 100 to 200, the others as 13.6 allows | 3.2, 3.3, 7.2, 13.2, 13.6 |
+| DEFAULT_SETTINGS | offerBudget 3, hesitationMs HESITATION_MS, abandonMs ABANDON_MS, voiceOutput false (so the Ghost never starts talking unannounced), localVoiceFallback false (the computer's voice reads only when the Caregiver allows it, task 24.6), textSize 100, quietMode false, modelLocation 'on-device', cloudApiKey and the caregiver name, email, and phone empty | `Settings` | Offer_Budget 0 to 10, Text_Size 100 to 200, the others as 13.6 allows | 3.2, 3.3, 7.2, 13.2, 13.6 |
 | SCHEMA_VERSION | 1 | version number | Fixed | 13.7 |
 
 Weights reasoning: a Rage_Click or Repeated_Error (2 points) shows frustration on its own and crosses the threshold of 1. A Hesitation (2 points) is also enough on its own, so the Ghost offers help after one long pause on a form or dialog. A left form (1 point) can be the User stepping away, so it takes two within SIGNAL_LIFETIME_MS, or one together with another signal.

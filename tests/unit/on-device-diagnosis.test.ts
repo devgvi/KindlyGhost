@@ -75,7 +75,7 @@ describe('the settings page', () => {
     expect(step()).toBe(DIAGNOSIS_STEPS.missing);
     const shown = [...document.querySelectorAll('#on-device-diagnosis code')].map((node) => node.textContent);
     expect(shown).toEqual([...FLAG_ADDRESSES]);
-    const details = document.querySelector('#on-device-diagnosis details') as HTMLDetailsElement;
+    const details = document.querySelector('#on-device-details') as HTMLDetailsElement;
     expect(details.textContent).toContain('Chrome version: 141');
     expect(details.textContent).toContain('LanguageModel: not found');
   });

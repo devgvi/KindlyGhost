@@ -659,6 +659,98 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     - _Requirements: 7.1, 7.8, 7.13_
     - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
+  - [x] 24.6 Use Gemini's voice for everything when Gemini is chosen, and never fall back to the robotic voice unless asked
+    - The user still hears the computer's robotic voice. Today only answers and summaries use the natural voice (`answer` flag in `src/ui/natural-speaker.ts`); every other text (the waiting message, the offer, notices) and every failure goes to the local voice. Change the rule: with Gemini chosen and "Read my words out loud" on, every spoken text uses Gemini's voice, except the waiting message and "Still working on it.", which are not spoken at all.
+    - Keep generated audio for fixed sentences (the offer, notices) in memory in the service worker (up to 30 clips) so they play at once after the first time, and ask for the first clip while the text is shown.
+    - New setting "If Gemini's voice can't play, use the computer's voice" (`localVoiceFallback`, default off, in the settings page next to "Read my words out loud"). With it off, a failed natural voice means silence, the text stays on screen, and the failure reason is recorded for the "Try the voice" result. With it on, the local voice reads once, as now. Without Gemini chosen, the local voice works as before.
+    - Unit-test the new rules and the clip cache.
+    - _Requirements: 12.1, 12.2, 12.4, 12.5, 13.1_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 24.7 Explain the Chrome flag steps in plain words
+    - The settings page text "Copy the first flag … and set it to Enabled BypassPerfRequirement" confused the user ("do I enable an address bar?"). Rewrite the steps for a person who has never seen `chrome://flags`: say what a flag is in one sentence ("a hidden Chrome setting"); then numbered steps: "Click 'Copy it'. Open a new tab. Click the address bar at the top of Chrome, paste, and press Enter. A page of settings opens. The setting we want is at the top. On its right is a menu that says 'Default'. Choose 'Enabled BypassPerfRequirement'. Do the same for the second address and choose 'Enabled'. Click the blue 'Relaunch' button at the bottom."
+    - Keep every sentence at grade 7 or lower, with the menu names in quotes. Show the steps in a `<details>` section named "Show me how", open when the status is "unavailable".
+    - Update `docs/on-device-ai.md` and the Built_In_Text checks, and unit-test the steps.
+    - _Requirements: 7.13, 13.1, 14.3_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 24.8 Make the sound page answer the service worker, and always show "Try the voice"
+    - The user's real "Try the voice" result: Google answered HTTP 200 in 1,887 ms with 201 KB of audio, and the offscreen document opened with the reasons WORKERS, USER_MEDIA, BLOBS, AUDIO_PLAYBACK, but `play-audio` got no reply ("the sound page did not answer"). In `src/offscreen/index.ts`, `fromServiceWorker()` requires `sender.url` to equal the service worker's URL; for a message from a service worker Chrome may leave `url` out or set it differently, so the message is ignored. The same check guards `record-start` and `record-stop`.
+    - Accept messages from any extension context without a tab (`sender.id === chrome.runtime.id` and no `sender.tab`, with `sender.origin` or `sender.url`, when present, on the extension's own origin), for `play-audio`, `stop-audio`, `record-start`, and `record-stop`.
+    - Add a ready handshake: the offscreen document sends `offscreen-ready` once its listener is registered, and the service worker waits for it (up to 2 s) after creating the document; and retry a send once after 300 ms on a "Receiving end does not exist" error. Record Chrome's exact error text (`chrome.runtime.lastError` or the rejection message) in the voice trace, so "Try the voice" shows it.
+    - Show the "Try the voice" button always, disabled with a short plain note when Gemini isn't chosen or no key is saved.
+    - Unit-test the new sender rule (service worker sender without `url` accepted; content-script sender refused), the handshake and retry, and the error text in the trace.
+    - _Requirements: 12.1, 12.2, 2.7, 12.9_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 24.9 Let the User ask a question during the steps, and go back to the steps
+    - The user, on a webmail page in Show_Me_Mode, wanted to ask "Can I create an account here?" but the step bubble showed only "Ask someone I trust". In `src/ui/bubble.ts`, the `step` case has no `askBox()`. Add the "Ask me" box (and the microphone button when allowed) to every step, keeping "Next step", "Stop", and the close button.
+    - Asking during the steps pauses Show_Me_Mode: the answer shows (with its own Spotlight target if it has one), plus a "Back to the steps" button that returns to the same step, with the step's Spotlight drawn again. Esc and close still end everything.
+    - The question history from task 23.1 carries across the steps until the bubble closes.
+    - Unit-test: the box shows on a step; asking pauses the steps; "Back to the steps" returns to the same step and Spotlight; close ends both. Keep Property 7 and the Built_In_Text test passing, and follow the accessibility steering (focus returns to the step's "Next step" button after "Back to the steps").
+    - _Requirements: 5.1, 5.3, 5.9, 4.1_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 24.10 Show both kinds of help on every bubble, with clear labels
+    - The user saw either "Ask me" or "Ask someone I trust", depending on the bubble. Every bubble that offers help (summary, step, answer, notice, Summon) shows both, side by side: the question box labelled "Ask the Ghost" (with "Send" and the microphone when allowed) and the "Ask someone I trust" button.
+    - Rename "Back to the steps" to name the step it returns to: "Back to: <the step's instruction, shortened to about 8 words>" (for example "Back to: Type your email address"), with the full instruction as its accessible description.
+    - Update the Built_In_Text checks, the keyboard order (question box, Send, Ask someone I trust, then the step buttons), and the unit tests.
+    - _Requirements: 9.1, 9.2, 4.1, 5.3, 14.2, 14.3_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 24.11 Don't move on when the page shows an error for the step's box
+    - The user typed an email address in a sign-up page; the page then said "not available", but the Ghost moved on to the password step. Step_Completion must wait ERROR_SETTLE_MS after the `change` or `focusout`, and stay on the step when the Target_Element or its form now shows a Form_Error (the outline's error rule: `aria-invalid="true"`, an error element linked by `aria-describedby`, or a Form_Error next to the field).
+    - When it stays, the bubble quotes the page's error ("The page says: "<error text>"") and gives one plain next step. With Gemini or the on-device AI on, ask it to explain the error in one or two Plain_Language sentences (a question with the error text and the outline, through the existing question flow, with evidence); without an AI, use a short fixed hint ("Change what you typed, then try again.").
+    - When the error goes away (the field is changed and the error is gone after ERROR_SETTLE_MS), the step completes as usual.
+    - Unit-test: no move on with an error; the quote and hint; the AI explanation request; moving on once the error is gone. Keep Property 7 passing (the Ghost never types or clicks).
+    - _Requirements: 1.3, 5.6, 5.7, 4.5, 6.2_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+- [x] 25. Record a video of every feature
+
+  - [x] 25.1 Record the feature tour with Playwright and ffmpeg
+    - Add `tools/record-demo.ts` (`npm run record:demo`): it builds the extension, starts the fixture and scam-page servers, opens Playwright Chromium with the extension and `recordVideo` at 1280×720, plays scripted scenes on the local fixture pages, and joins the clips with ffmpeg into `demo/kindly-ghost-demo.mp4` (with `demo/` in `.gitignore`).
+    - Scenes, each opened by a short title card (a local HTML page in calm colors, 3 s): the government form (an offer after two empty submits, accept, the Page_Summary, Show_Me_Mode with the Spotlight, a page error that the Ghost quotes, "Ask the Ghost" during a step with the Spotlight on the answer, "Back to: …", the end message); the cookie wall and login (the decline-cookies step and the password Safety_Note); the checkout (the card Safety_Note); the anti-nag rules (Esc dismisses the offer, then no new offer during the cooldown, then Quiet mode); the lookalike site `paypa1.com` (the warning card, then "Ask someone I trust" and its preview); the fake tech-support page (the warning); the real brand host (no warning); and the settings page (AI helper, "Try the helper", trusted websites, contacts).
+    - Gemini: use the real Gemini API when `GEMINI_API_KEY` is set in the environment (saved into the test profile only, never logged), and otherwise the local Gemini stub with fixed answers. A title card says which one was used. Summon through the service worker, since Playwright can't press Chrome's own shortcut.
+    - Slow the actions down so a viewer can follow (pauses of 1.5 to 3 s, typing at a human pace), and highlight the mouse position with a small dot injected into the page as `aria-hidden` and outside the Ghost_UI. The video has no sound, which a title card says.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+- [x] 26. Fix the bubble layout and finish the demo video
+
+  - [x] 26.1 Keep the step text visible in the bubble
+    - Stills from the recorded demo show the bubble's first line half hidden at the top (checkout card step) and its "Send" and "Ask someone I trust" buttons cut at the bottom ("Ask the Ghost" step). The bubble scrolls inside a height cap (MAX_COVER_FRACTION) and the added question box and two help buttons take much of it.
+    - Pin the main text (the step instruction or answer, its note and "Answered by" line) at the top of the bubble so it never scrolls out of view; only the lower part (question box, help buttons, step buttons) scrolls if needed. Scroll the bubble to the top when new content shows.
+    - Make the lower part smaller: put the question box, "Send", the microphone, and "Ask someone I trust" in a compact row or two rows, and keep the step buttons ("Next step", "Stop", close) in one row. Never use `overflow: hidden` on text. At Text_Size 200% and a 320 px window the bubble still scrolls inside with the main text first.
+    - Add a Playwright check at 1280×720, with the checkout and government-form fixtures and a long step, that the first text line and the last button are both fully inside the viewport and the bubble's main text is not clipped. Update the axe scan if it breaks. Keep the keyboard order from task 24.10.
+    - _Requirements: 14.6, 14.2, 8.12_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the one check above); keep each test file short.
+
+  - [x] 26.2 Rework the video scenes: under 3 minutes, clear captions, a real-brand page that makes sense
+    - Cut the video to about 2 minutes 40 seconds: shorter pauses (1 to 2 s), 2-second title cards, and merge "Cookie wall and login" with "Checkout" into one scene on one fixture each, keeping the decline-cookies step, the password Safety_Note, and the card Safety_Note visible for long enough to read.
+    - Add on-screen captions at the bottom of every scene (an `aria-hidden` bar outside the Ghost_UI, white text on dark, one plain sentence, matching the narration script from 26.3).
+    - Replace the "real PayPal" scene's page with a neutral, believable login page (a new fixture `tests/scam-pages/real-brand-login.html` that carries no scam wording: "Log in to PayPal", email and password, a "Log In" button), served under `www.paypal.com`, and show the Ghost staying quiet on it for about 3 seconds, with the caption "A real address. No warning."
+    - Make sure each scene's last still shows its key result: the cookie decline step and the password note; the card note; the error quote; the answer with the Spotlight on the postcode box; the warning card. Save a still at the end of each scene's key moment, and check each by eye.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 26.3 Record with live Gemini and a narration in Gemini's voice
+    - Add `--live` to `npm run record:demo`: with `GEMINI_API_KEY` set, use the real Gemini for the answers (as the extension does, through its own settings), and record each scene's real answer. Never log or save the key, and never put it in the repository or in the video.
+    - Add a narration script (`demo/narration.json`, one or two short plain sentences per scene, grade 7 or lower, under 25 words each). With the key, generate each scene's narration with the same Gemini speech model and voice as the extension (`gemini-3.8-flash-lite-tts`, "Sulafat", from `src/shared/constants.ts`), cache the WAV files in `demo/narration/` so a re-run doesn't call the API again, and mix them into the scene at the right times with ffmpeg. If a narration is longer than its scene, hold the last frame (ffmpeg `tpad`) so no sentence is cut. Without a key, produce the silent video with the captions, and still write the script and an SRT file.
+    - The final video stays under 3 minutes in both modes (the narration may lengthen scenes a little; keep the total under 2 minutes 55 seconds, and report the length).
+    - Print the length, file size, and a still per scene. Don't call the API for anything except the live answers and the narration.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 26.4 Let the bubble grow before it scrolls, and make the recording's stand-in answer summaries and steps
+    - Stills from the reworked demo show half-cut lines in the Page_Summary (the Safety_Note line behind the "Ask the Ghost" label), the page-error explanation (a hidden line), and the "Ask someone I trust" preview ("Copy the message" cut, send links not visible). The bubble covers about 16% of a 1280×720 viewport while MAX_COVER_FRACTION allows 50%, so its height cap is far tighter than needed.
+    - Compute the bubble's maximum height from the cover limit: (MAX_COVER_FRACTION × viewport area − the Ghost's area) ÷ the bubble's width, bounded to 90% of the viewport height. The main part takes the room it needs. Only above that cap does the bubble scroll (the lower part first), with a visible scrollbar so it's clear there is more, and no scroll area ever ends in the middle of a line at rest (scroll to the top when content changes).
+    - The Message_Preview shows all of the message, "Copy the message", and the send links without cutting, in the same layout.
+    - Extend `tests/e2e/bubble-layout.spec.ts` with the summary, an answer with an error explanation, and the message preview, at 1280×720 and at 1024×600: no line of text or button is partly clipped (each is fully inside its scroll area's visible region, or its scroll area shows a scrollbar and starts at the top).
+    - In the recording tool's stub mode, the Gemini stub also answers the Page_Summary and Guidance_Steps tasks with plain, accurate answers for the government form, sign-up, checkout, and cookie-and-login fixtures (written as a Gemini answer would be, passing the answer checks with evidence), so the first scene doesn't show the simple-rules text. Re-record and check the stills by eye.
+    - _Requirements: 14.6, 8.12, 9.2, 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
 ## Notes
 
 - No optional tasks remain. Every task, including its tests, is required.
@@ -735,7 +827,18 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     { "id": 61, "tasks": ["24.2"] },
     { "id": 62, "tasks": ["24.3"] },
     { "id": 63, "tasks": ["24.4"] },
-    { "id": 64, "tasks": ["24.5"] }
+    { "id": 64, "tasks": ["24.5"] },
+    { "id": 65, "tasks": ["24.6"] },
+    { "id": 66, "tasks": ["24.7"] },
+    { "id": 67, "tasks": ["24.8"] },
+    { "id": 68, "tasks": ["24.9"] },
+    { "id": 69, "tasks": ["24.10"] },
+    { "id": 70, "tasks": ["24.11"] },
+    { "id": 71, "tasks": ["25.1"] },
+    { "id": 72, "tasks": ["26.1"] },
+    { "id": 73, "tasks": ["26.2"] },
+    { "id": 74, "tasks": ["26.3"] },
+    { "id": 75, "tasks": ["26.4"] }
   ]
 }
 ```

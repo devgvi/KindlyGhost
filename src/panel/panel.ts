@@ -9,13 +9,13 @@ import type { Settings } from '../shared/types.ts';
 import { UI_COLORS, uiFontPx } from '../ui/styles.ts';
 import { aiSection } from './ai.ts';
 import { voiceTestPart } from './voice-test.ts';
-import { ADD_LABEL, FIELD_LABELS, PANEL_TITLE, SAVED_MESSAGE, SECTION_TITLES, STOP_TRUSTING_LABEL, TEXT_SAMPLE, TRUSTED_SITES_HINT } from './text.ts';
+import { ADD_LABEL, FIELD_LABELS, LOCAL_VOICE_HINT, PANEL_TITLE, SAVED_MESSAGE, SECTION_TITLES, STOP_TRUSTING_LABEL, TEXT_SAMPLE, TRUSTED_SITES_HINT } from './text.ts';
 
 type Kind = 'number' | 'checkbox' | 'text' | 'email' | 'tel';
 
 const SECTIONS: { title: keyof typeof SECTION_TITLES; fields: [PanelKey, Kind][] }[] = [
   { title: 'help', fields: [['offerBudget', 'number'], ['quietMode', 'checkbox'], ['hesitationMs', 'number'], ['abandonMs', 'number']] },
-  { title: 'voice', fields: [['voiceOutput', 'checkbox']] },
+  { title: 'voice', fields: [['voiceOutput', 'checkbox'], ['localVoiceFallback', 'checkbox']] },
   { title: 'text', fields: [['textSize', 'number']] },
   { title: 'contacts', fields: [['name', 'text'], ['email', 'email'], ['phone', 'tel']] },
 ];
@@ -56,6 +56,7 @@ function shownValue(settings: Settings, key: PanelKey): string | boolean {
     case 'abandonMs':
       return String(settings[key] / 1_000);
     case 'voiceOutput':
+    case 'localVoiceFallback':
     case 'quietMode':
       return settings[key];
     case 'trustedSite':
@@ -213,11 +214,21 @@ export async function startPanel(doc: Document): Promise<void> {
       message.id = `${input.id}-message`;
       message.className = 'message';
       const value = shownValue(settings, key);
+      let hintId = '';
       if (kind === 'checkbox') {
         input.type = 'checkbox';
         input.checked = value === true;
         label.prepend(input);
         field.append(label, message);
+        if (key === 'localVoiceFallback') {
+          // A short plain explanation under the checkbox, linked to it.
+          const hint = doc.createElement('p');
+          hint.id = `${input.id}-hint`;
+          hint.textContent = LOCAL_VOICE_HINT;
+          field.insertBefore(hint, message);
+          hintId = hint.id;
+          input.setAttribute('aria-describedby', hint.id);
+        }
       } else {
         input.type = kind === 'number' ? 'text' : kind;
         if (kind === 'number') input.inputMode = 'numeric';
@@ -231,12 +242,13 @@ export async function startPanel(doc: Document): Promise<void> {
         if (!check.ok) {
           message.textContent = check.message;
           input.setAttribute('aria-invalid', 'true');
-          input.setAttribute('aria-describedby', message.id);
+          input.setAttribute('aria-describedby', hintId === '' ? message.id : `${message.id} ${hintId}`);
           return;
         }
         message.textContent = '';
         input.removeAttribute('aria-invalid');
-        input.removeAttribute('aria-describedby');
+        if (hintId === '') input.removeAttribute('aria-describedby');
+        else input.setAttribute('aria-describedby', hintId);
         if (kind !== 'checkbox') input.value = shownValue(withValue(settings, key, check.value), key) as string;
         if (key === 'textSize' && sample !== null) sample.style.fontSize = `${uiFontPx(check.value as number)}px`;
         persist((current) => withValue(current, key, check.value));

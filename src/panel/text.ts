@@ -21,6 +21,7 @@ export const FIELD_LABELS = {
   hesitationMs: 'Wait on a form before I offer help, in seconds',
   abandonMs: 'Wait after you stop typing in a form, in seconds',
   voiceOutput: 'Read my words out loud',
+  localVoiceFallback: "If Gemini's voice can't play, use the computer's voice",
   textSize: 'Text size, in percent, from 100 to 200',
   name: 'Their name',
   email: 'Their email address',
@@ -28,6 +29,9 @@ export const FIELD_LABELS = {
   trustedSite: 'Add a website you trust, such as mybank.com',
   cloudApiKey: 'Your Gemini key',
 } as const;
+
+/** Under the "use the computer's voice" checkbox (task 24.6). */
+export const LOCAL_VOICE_HINT = 'It sounds robotic. With this off, I stay quiet if that happens. My words stay on the screen.';
 
 /** The Trusted websites section's heading and its plain explanation (17.4). */
 export const TRUSTED_SITES_HINT = "I won't give address or brand-name warnings on these websites or on their pages.";
@@ -42,6 +46,7 @@ export const FIELD_MESSAGES = {
   hesitationMs: 'The wait on a form must be a whole number of seconds from 15 to 300.',
   abandonMs: 'The wait after typing must be a whole number of seconds from 30 to 900.',
   voiceOutput: 'Reading out loud can only be on or off.',
+  localVoiceFallback: "Using the computer's voice can only be on or off.",
   textSize: 'Text size must be a whole number from 100 to 200.',
   name: 'The name can have at most 50 letters.',
   email: "The email address needs one @ and a dot after it. It can't have spaces.",
@@ -132,15 +137,29 @@ export const MISSING_AFTER = 'After Chrome restarts, come back here and click "C
 
 // When Chrome says "unavailable" (task 24.5). Chrome's own pages say only that the device or the
 // options are not supported. The two flags and the component step come from the community
-// instructions in docs/on-device-ai.md, not from Chrome's current pages. Step 1 and step 2 show
-// an address with a "Copy" button under them, because Chrome blocks links to its own pages.
+// instructions in docs/on-device-ai.md, not from Chrome's current pages. They are for a person who
+// has never seen a flag (task 24.7), so each step is one action, and menu and button names are in
+// quotes. Step 1 and step 6 show an address with a "Copy it" button under them, because Chrome
+// blocks links to its own pages. "<paste>" becomes one of the PASTE_KEYS.
+export const UNAVAILABLE_SUMMARY = 'Show me how';
+export const FLAG_EXPLAINER = 'A flag is a hidden Chrome setting.';
 export const UNAVAILABLE_STEPS = [
-  'Copy the first address below. Paste it in the address bar and press Enter. Set it to "Enabled BypassPerfRequirement".',
-  'Copy the second address below. Paste it in the address bar and press Enter. Set it to "Enabled".',
-  'Restart Chrome. The flags page has a "Relaunch" button.',
-  'Type "chrome://components" in the address bar. Find "Optimization Guide On Device Model" and click "Check for update".',
-  'Come back to this page and click "Check again".',
+  'Click "Copy it" next to the first address below.',
+  'Open a new tab in Chrome.',
+  'Click the address bar at the top. Paste with <paste>, then press Enter.',
+  'A page of settings opens. The setting I want is at the top, with a menu on its right that says "Default".',
+  'Choose "Enabled BypassPerfRequirement" in that menu.',
+  'Do the same with the second address below, and choose "Enabled".',
+  'Click the blue "Relaunch" button at the bottom of the page.',
+  'Open a new tab, type "chrome://components" in the address bar, and press Enter. Find "Optimization Guide On Device Model" and click "Check for update".',
+  'Come back to Kindly Ghost settings and click "Check again".',
 ] as const;
+/** How to paste, by computer. "both" is for a computer that is not known to be a Mac or Windows. */
+export const PASTE_KEYS = {
+  mac: 'Command V',
+  windows: 'Control V',
+  both: 'Command V on a Mac or Control V on Windows',
+} as const;
 export const UNAVAILABLE_AFTER = "If it still says this, it's OK to stop. I will use simple rules instead.";
 /** Chrome's own list. It is shown on its own line and never as the cause. */
 export const STATED_NEEDS =
@@ -233,6 +252,10 @@ export const TALK_TO_ME_DENIED = 'The microphone was not allowed, so "Talk to me
 export const TRY_VOICE_LABEL = 'Try the voice';
 export const TRY_VOICE_HINT = 'I ask Gemini to say a short sentence. Then I show what happened at each step.';
 export const TRY_VOICE_RUNNING = 'I am trying the voice now.';
+/** Under the button while Gemini is not chosen or no key is saved (task 24.8). */
+export const TRY_VOICE_NEEDS_GEMINI = 'Choose Gemini and save a key to try the voice.';
+/** After a failure: the browser's own words, as it gave them (task 24.8). */
+export const CHROME_SAID = 'Chrome said: <message>';
 
 /** The name of each step, for the last line and for "Last problem". */
 export const VOICE_STEP_NAMES = {
@@ -273,4 +296,4 @@ export const VOICE_REASONS = {
 export const LAST_PROBLEM_NONE = 'Last problem: None';
 export const LAST_PROBLEM = 'Last problem: <step>: <reason>, at <time>.';
 /** The reason for a wait that ran out. It has no message from the browser. */
-export const VOICE_WAIT_REASON = 'the sound did not start in time, so the voice of this computer read';
+export const VOICE_WAIT_REASON = 'the sound did not start in time';

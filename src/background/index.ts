@@ -1,6 +1,7 @@
 // Service worker entry point (manifest `background.service_worker`), loaded as an ES module.
 // It only connects modules to Chrome events. Every listener is added here at the top level,
 // because Chrome delivers the event that wakes a stopped worker only to those listeners.
+import { noteOffscreenReady } from '../helper/on-device.ts';
 import { SUMMON_COMMAND } from '../shared/constants.ts';
 import type { ContentToWorkerMessage, OffscreenToWorkerMessage, PanelToWorkerMessage } from '../shared/messages.ts';
 import { answerCache } from './answer-cache.ts';
@@ -15,7 +16,7 @@ import { answerPageStart } from './page-start.ts';
 import { pushSettings } from './settings-push.ts';
 import { injectOpenTabs, summonTab } from './summon.ts';
 import { answerWatchEvent, checkLoadingTab, forgetTab, startDocument } from './tabs.ts';
-import { answerAudioEvent, answerSpeak, answerTestVoice, answerVoiceProblem, answerVoiceStart, stopSpeechForTab, stopVoiceForTab } from './voice.ts';
+import { answerAudioEvent, answerSpeak, answerTestVoice, answerVoiceProblem, answerVoiceStart, answerWarmVoice, stopSpeechForTab, stopVoiceForTab } from './voice.ts';
 
 /** Whether a message comes from one of this extension's own pages, such as the Caregiver_Panel, and not from a tab. */
 const fromExtensionPage = (sender: chrome.runtime.MessageSender): boolean =>
@@ -52,6 +53,9 @@ function route(message: ContentToWorkerMessage | OffscreenToWorkerMessage | Pane
     // The natural voice reads a tab's shown answer only (task 23.3).
     case 'speak':
       return sender.tab === undefined ? undefined : answerSpeak(message, sender);
+    // The tab asks for the offer's speech while the offer is shown, and nothing plays (task 24.6).
+    case 'warm-voice':
+      return sender.tab === undefined ? undefined : answerWarmVoice(message);
     case 'stop-speech':
       return sender.tab === undefined ? undefined : stopSpeechForTab(sender.tab.id);
     // The tab says that the natural voice did not start in time. It waits for the reply before it reads with its own voice (task 24.4).
@@ -63,6 +67,10 @@ function route(message: ContentToWorkerMessage | OffscreenToWorkerMessage | Pane
     // The offscreen document tells when a sound ends. A tab cannot send it (task 24.1).
     case 'audio-event':
       return sender.tab === undefined ? answerAudioEvent(message, sender) : undefined;
+    // The offscreen document's listener is ready, so the worker stops waiting to send (task 24.8).
+    case 'offscreen-ready':
+      if (sender.tab === undefined && fromExtensionPage(sender)) noteOffscreenReady();
+      return undefined;
     default:
       return undefined;
   }

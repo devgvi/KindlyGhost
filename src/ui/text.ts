@@ -93,10 +93,41 @@ export const BUTTON_LABELS = {
   dontSend: "Don't send yet",
 } as const;
 
-// Ask me (task 23.1)
+// Ask the Ghost (tasks 23.1 and 24.10)
 
 /** The visible label, and so the accessible name, of the question box. */
-export const ASK_LABEL = 'Ask me';
+export const ASK_LABEL = 'Ask the Ghost';
+
+/** How many words of a step's instruction the "Back to:" button shows (task 24.10). */
+export const BACK_LABEL_WORDS = 8;
+
+/**
+ * The label of the button that goes back to a step (task 24.10): "Back to:" and the first
+ * BACK_LABEL_WORDS words of the step's instruction, then "…" when the instruction is longer.
+ */
+export function backToLabel(instruction: string): string {
+  const words = instruction.split(/\s+/).filter((word) => word !== '');
+  const shown = words.slice(0, BACK_LABEL_WORDS).join(' ');
+  return `Back to: ${shown}${words.length > BACK_LABEL_WORDS ? '…' : ''}`;
+}
+
+// A step whose box shows a page error (task 24.11)
+
+/** The most characters of the page's error that the bubble quotes. */
+export const PAGE_ERROR_MAX_CHARS = 120;
+
+/** Quotes the page's own error under a step that the User has not finished yet. */
+export function pageSaysMessage(errorText: string): string {
+  return `The page says: "${errorText}"`;
+}
+
+/** The one plain next step shown with the quote when no AI explains the error. */
+export const ERROR_ADVICE = 'Change what you typed, then try again.';
+
+/** The question that asks the AI to explain a page error, through the usual question flow. */
+export function explainErrorQuestion(errorText: string): string {
+  return `The page shows this message next to the box: "${errorText}". What does it mean, and what can I do?`;
+}
 
 /** The notice when no helper answered a question in time. */
 export const QUESTION_FAILED_MESSAGE = "I couldn't answer that. You can ask again, or stop and ask someone.";
@@ -132,7 +163,7 @@ export function heardMessage(text: string): string {
 export const HEARD_SEND_NOTE = 'I\'ll send it in a moment. To change it, press "Don\'t send yet".';
 
 /** Said under the heard words after the User stopped them. */
-export const HEARD_HELD_NOTE = 'Fix it in the "Ask me" box if you need to. Then press "Send".';
+export const HEARD_HELD_NOTE = 'Fix it in the "Ask the Ghost" box if you need to. Then press "Send".';
 
 /** The notice when no words were heard. */
 export const NOTHING_HEARD_MESSAGE = "I didn't hear any words. You can try again, or type your question.";

@@ -4,7 +4,7 @@
 // to it, and focus goes back to the Page element that had it when the bubble closes.
 // Criteria: 3.10, 14.2, 14.8, 14.13, 16.12.
 import { ERROR_SETTLE_MS } from '../../src/shared/constants.ts';
-import { BUTTON_LABELS, OFFER_MESSAGE } from '../../src/ui/text.ts';
+import { ASK_LABEL, BUTTON_LABELS, OFFER_MESSAGE } from '../../src/ui/text.ts';
 import { expect, test } from './fixtures.ts';
 import { AXE_EXTENSION_DIR } from './global-setup.ts';
 import { openForm, openPanel, pressSummonShortcut } from './ghost-flow.ts';
@@ -42,10 +42,20 @@ test('the User goes through the offer, the summary, and Show_Me_Mode with keys o
   await pressSummonShortcut(serviceWorker, tab);
   await expect(tab.getByRole('button', { name: BUTTON_LABELS.accept })).toBeFocused();
 
-  // Enter accepts, and the Page_Summary comes with its Next_Step_Button in the Tab order.
+  // Enter accepts, and the Page_Summary comes with its question group and its buttons in the Tab
+  // order (task 24.10, 26.1): the box, Send, "Ask someone I trust", then the Next_Step_Button.
   await tab.keyboard.press('Enter');
   const next = tab.getByRole('button', { name: BUTTON_LABELS.next });
   await expect(next).toBeVisible({ timeout: 15_000 });
+  // A main part that scrolls by itself is the first Tab stop, so its text can be scrolled with the keys.
+  await tab.keyboard.press('Tab');
+  const box = tab.getByRole('textbox', { name: ASK_LABEL });
+  if (!(await box.evaluate((node) => node.getRootNode() instanceof ShadowRoot && (node.getRootNode() as ShadowRoot).activeElement === node))) await tab.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+  await tab.keyboard.press('Tab');
+  await expect(tab.getByRole('button', { name: BUTTON_LABELS.send, exact: true })).toBeFocused();
+  await tab.keyboard.press('Tab');
+  await expect(tab.getByRole('button', { name: BUTTON_LABELS.askSomeone })).toBeFocused();
   await tab.keyboard.press('Tab');
   await expect(next).toBeFocused();
 

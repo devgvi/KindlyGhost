@@ -52,6 +52,54 @@ const RECORD_REASONS: OffscreenReason[] = ['WORKERS', 'USER_MEDIA'];
 // again when a play message finds it gone (voice.ts), and a sentence that plays is never cut.
 const SPEAK_REASONS: OffscreenReason[] = ['WORKERS', 'USER_MEDIA', 'BLOBS', 'AUDIO_PLAYBACK'];
 
+/** How long the worker waits for the new document's `offscreen-ready` message before it goes on anyway (task 24.8). */
+export const OFFSCREEN_READY_WAIT_MS = 2_000;
+/** How long the worker waits before it sends once more to a document that was not listening yet. */
+export const OFFSCREEN_RETRY_MS = 300;
+
+const readyWaiters = new Set<() => void>();
+
+/** The offscreen document says that its listener is registered. */
+export function noteOffscreenReady(): void {
+  for (const resolve of [...readyWaiters]) resolve();
+  readyWaiters.clear();
+}
+
+/** Resolves on the next offscreen-ready message, or after the wait. */
+function readyOrTimeout(): { done: Promise<void>; cancel: () => void } {
+  let resolveReady: () => void = () => undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const done = new Promise<void>((resolve) => {
+    resolveReady = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    readyWaiters.add(resolveReady);
+    timer = setTimeout(resolveReady, OFFSCREEN_READY_WAIT_MS);
+  });
+  return { done, cancel: () => { clearTimeout(timer); readyWaiters.delete(resolveReady); } };
+}
+
+/** Whether an error says that the offscreen document was not listening (yet). */
+function notListening(error: unknown): boolean {
+  const message = typeof error === 'object' && error !== null ? (error as { message?: unknown }).message : undefined;
+  return typeof message === 'string' && (message.includes('Receiving end does not exist') || message.includes('Could not establish connection'));
+}
+
+/**
+ * Sends a message to the offscreen document. When Chrome says that nobody is listening, it waits
+ * 300 ms and sends once more (task 24.8). Any other error, or a second one, goes to the caller.
+ */
+export async function sendToOffscreen(message: unknown): Promise<unknown> {
+  try {
+    return await chrome.runtime.sendMessage(message);
+  } catch (error) {
+    if (!notListening(error)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, OFFSCREEN_RETRY_MS));
+    return chrome.runtime.sendMessage(message);
+  }
+}
+
 /** The reasons of the document that this worker opened, or null when none is open or the worker restarted since. */
 let openReasons: OffscreenReason[] | null = null;
 /** The last call, so calls run one after another and never share an open that has the wrong reasons. */
@@ -66,17 +114,26 @@ async function open(use: OffscreenUse): Promise<OffscreenInfo> {
     await chrome.offscreen.closeDocument();
   }
   const reasons = use === 'speak' ? SPEAK_REASONS : use === 'record' ? RECORD_REASONS : MODEL_REASONS;
+  // The wait starts before the document is created, so a message that comes at once is not missed.
+  const ready = readyOrTimeout();
   // Chrome may show the justification to the User, so it says in plain words what the page does.
-  await chrome.offscreen.createDocument({
-    url: OFFSCREEN_PATH,
-    reasons,
-    justification:
-      use === 'speak'
-        ? 'Plays the spoken answer out loud, runs the language model on this computer, and records a spoken question only while the user presses the microphone button.'
-        : use === 'record'
-          ? 'Runs the language model on this computer, and records a spoken question only while the user presses the microphone button.'
-          : 'Runs the language model on this computer that writes help for the page.',
-  });
+  try {
+    await chrome.offscreen.createDocument({
+      url: OFFSCREEN_PATH,
+      reasons,
+      justification:
+        use === 'speak'
+          ? 'Plays the spoken answer out loud, runs the language model on this computer, and records a spoken question only while the user presses the microphone button.'
+          : use === 'record'
+            ? 'Runs the language model on this computer, and records a spoken question only while the user presses the microphone button.'
+            : 'Runs the language model on this computer that writes help for the page.',
+    });
+  } catch (error) {
+    ready.cancel();
+    throw error;
+  }
+  // The page says when its listener is ready. After 2 seconds the worker goes on anyway.
+  await ready.done;
   openReasons = reasons;
   return { created: true, reasons };
 }
@@ -119,7 +176,7 @@ async function runOnDevice(task: HelpTask, prompt: string, signal: AbortSignal):
     // runs past the longest time any request allows.
     timeoutMs: HELP_TIMEOUT_MS - FALLBACK_RESERVE_MS,
   };
-  let reply = (await Promise.race([chrome.runtime.sendMessage(message), stopped])) as ModelRunReply | undefined;
+  let reply = (await Promise.race([sendToOffscreen(message), stopped])) as ModelRunReply | undefined;
   // The offscreen document has no `LanguageModel`, so this worker tries its own.
   if (reply?.ok === false && reply.error === MODEL_MISSING) reply = await Promise.race([answerModelRun(message), stopped]);
   if (reply?.ok !== true) throw new Error(reply?.error ?? 'NoReply');
@@ -150,7 +207,7 @@ async function askOffscreen(): Promise<AvailabilityReading | undefined> {
     await ensureOffscreen();
     const message: ModelStatusMessage = { type: 'model-status' };
     const timeout = new Promise<undefined>((resolve) => setTimeout(resolve, STATUS_TIMEOUT_MS, undefined));
-    const reply = (await Promise.race([chrome.runtime.sendMessage(message), timeout])) as ModelStatusReply | undefined;
+    const reply = (await Promise.race([sendToOffscreen(message), timeout])) as ModelStatusReply | undefined;
     return reply?.availability ?? 'error';
   } catch {
     return undefined;

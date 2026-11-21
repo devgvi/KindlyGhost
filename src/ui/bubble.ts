@@ -20,6 +20,7 @@ import type { Speaker } from './speaker.ts';
 import {
   ASK_LABEL,
   BUTTON_LABELS,
+  backToLabel,
   MARKED_ON_PAGE,
   QUESTION_FAILED_MESSAGE,
   QUESTION_BUSY_MESSAGE,
@@ -42,6 +43,7 @@ import {
   WRITING_MESSAGE,
   heardMessage,
   missingContactMessage,
+  pageSaysMessage,
   pressToReach,
   sendByEmailLabel,
   sendByTextLabel,
@@ -54,8 +56,10 @@ export type BubbleState =
   // cloudProblem: why Gemini didn't answer, said in the same line when another helper answered (22.3)
   // answerNote: how a too-hard AI answer was used, said at the end of the same line (22.6)
   | { kind: 'summary'; text: string; safetyNote?: string; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }
-  | { kind: 'step'; step: GuidanceStep; hint?: string; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }   // hint: the autofill sentence, left out while a Scam_Warning is shown (19.2)
-  // question: the question that got no answer, kept in the "Ask me" box so Send asks it again (task 23.9)
+  // hint: the autofill sentence, left out while a Scam_Warning is shown (19.2)
+  // error: the page's own error for the step's box, quoted, with one plain next step or the AI's explanation (task 24.11)
+  | { kind: 'step'; step: GuidanceStep; hint?: string; error?: { text: string; advice: string }; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }
+  // question: the question that got no answer, kept in the "Ask the Ghost" box so Send asks it again (task 23.9)
   // quiet: a status note about Gemini, such as "busy", which is shown but not read aloud (task 24.1)
   | { kind: 'notice'; text: string; tryAgain: boolean; question?: string; quiet?: boolean }
   // An answer to a typed question (task 23.1), with the label sentence for its target and the target's Safety_Note
@@ -65,7 +69,7 @@ export type BubbleState =
   | { kind: 'continue-helping' }
   // A voice question (task 23.2): the microphone records, or (writing) the words are being written down
   | { kind: 'listening'; writing?: boolean }
-  // The heard words in the "Ask me" box. While sending, they go after HEARD_SEND_MS unless the User stops them.
+  // The heard words in the "Ask the Ghost" box. While sending, they go after HEARD_SEND_MS unless the User stops them.
   | { kind: 'heard'; text: string; sending: boolean };
 
 /** The settings that the bubble follows, from TabSettings. */
@@ -91,7 +95,7 @@ export interface BubbleOptions {
   speaker?: Speaker | null;
   /** Voice_Output starts off, and the announcements have no shortcut, until settings come. */
   settings?: BubbleSettings;
-  /** Runs when the User activates the Ask_Someone_Button, which Summon bubbles show when this is set (9.1). */
+  /** Runs when the User activates the Ask_Someone_Button, which every help bubble shows when this is set (9.1, task 24.10). */
   onAskSomeone?: () => void;
   /**
    * Runs after the bubble shows an answer whose target matches one element, with the answer's
@@ -103,6 +107,16 @@ export interface BubbleOptions {
    * shows only with one, while "Talk to me" is on, Gemini is chosen, and no Scam_Warning card is shown.
    */
   voice?: VoiceRequester;
+  /**
+   * Runs when the User asks a question while a step shows, just before the bubble leaves the
+   * step, so Show_Me_Mode can pause and keep its place (task 24.9).
+   */
+  onPauseSteps?: () => void;
+  /**
+   * Runs when the User presses "Back to: …". Show_Me_Mode shows the same step again.
+   * Without it, the button does not show.
+   */
+  onResumeSteps?: () => void;
 }
 
 export interface SpeechBubble {
@@ -131,6 +145,12 @@ function ghostFor(state: BubbleState): 'wave' | 'think' | 'idle' {
   return 'idle';
 }
 
+/** The lines of a step's page error: the quote (when the page's message has words), then the advice. */
+function errorLines(error: { text: string; advice: string } | undefined): string {
+  if (error === undefined) return '';
+  return [error.text === '' ? '' : pageSaysMessage(error.text), error.advice].filter((part) => part).join(' ');
+}
+
 /**
  * The text that a BubbleState shows, in display order, built from the state and not from the
  * DOM, so button labels are never announced or read aloud (12.1).
@@ -146,7 +166,7 @@ export function shownText(state: BubbleState): string {
       return join(state.text, state.safetyNote);
     case 'step':
       // The answered-by label is left out, so it is never announced or read aloud (21.3).
-      return join(state.step.instruction, state.step.safetyNote, state.hint);
+      return join(state.step.instruction, state.step.safetyNote, state.hint, errorLines(state.error));
     case 'notice':
       return state.text;
     case 'answer':
@@ -165,11 +185,13 @@ export function shownText(state: BubbleState): string {
 /**
  * The text that the voice reads for a BubbleState (task 24.1): shownText() without the status
  * notes. The "Answered by" line is not in shownText(). The autofill hint of a step and a notice
- * marked quiet (Gemini is busy) are shown and announced in the live region, and not read aloud.
+ * marked quiet (Gemini is busy) and the waiting message are shown and announced in the live region, and not read aloud.
  */
 export function spokenText(state: BubbleState): string {
-  if (state.kind === 'step') return [state.step.instruction, state.step.safetyNote].filter((part) => part).join(' ');
+  if (state.kind === 'step') return [state.step.instruction, state.step.safetyNote, errorLines(state.error)].filter((part) => part).join(' ');
   if (state.kind === 'notice' && state.quiet === true) return '';
+  // The waiting message is shown and announced, and not read aloud (task 24.6).
+  if (state.kind === 'waiting') return '';
   return shownText(state);
 }
 
@@ -198,7 +220,7 @@ export function answerText(answer: string, target?: QuestionTarget): string {
   return answer.includes(target.label) ? answer : `${answer} ${lookForLabel(target.label)}`;
 }
 
-export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNextStep, onShow, speaker = null, settings, onAskSomeone, onAnswerTarget, voice }: BubbleOptions): SpeechBubble {
+export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNextStep, onShow, speaker = null, settings, onAskSomeone, onAnswerTarget, voice, onPauseSteps, onResumeSteps }: BubbleOptions): SpeechBubble {
   const { regions } = overlay;
   const doc = regions.content.ownerDocument;
   const root = overlay.root ?? (regions.content.getRootNode() as ShadowRoot | Document);
@@ -208,13 +230,12 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
   let request = 0;                               // the number of the latest help request, so a replaced one is dropped
   let current: BubbleSettings = settings ?? { voiceOutput: false, summonShortcut: '' };
   let returnTo: Element | null = null;           // the Page element that had focus before the bubble (14.13)
-  let summoned = false;                          // whether the bubble opened from a Summon, so it shows the Ask_Someone_Button (9.1)
   let slowWait: ReturnType<typeof setTimeout> | undefined;   // the timer for SLOW_WAIT_MESSAGE (22.7)
   let heardSend: ReturnType<typeof setTimeout> | undefined;  // the timer that sends heard words (task 23.2)
-  // The question box shows in Summon bubbles and after a Page_Summary until the bubble closes (task 23.1).
-  let canAsk = false;
   // The last QUESTION_HISTORY_MAX questions and answers. Kept in memory only, and forgotten when the bubble closes.
   let history: QuestionTurn[] = [];
+  // Set while the steps wait for a question and its answer: the step that was shown (task 24.9).
+  let pausedStep: BubbleState | null = null;
 
   // The content region takes focus only from a shortcut Summon (14.11), never from an offer.
   regions.content.tabIndex = -1;
@@ -273,7 +294,7 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
    * User's own click opens the app. After Copy or a send choice, the preview stays open and a
    * note under it says what happened.
    */
-  function renderPreview(next: Extract<BubbleState, { kind: 'message-preview' }>): Node[] {
+  function renderPreview(next: Extract<BubbleState, { kind: 'message-preview' }>): { main: Node[]; lower: Node[] } {
     const result = element('p');
     const tell = (text: string): void => {
       result.textContent = text;
@@ -293,25 +314,28 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     });
     const missing = missingContactMessage(next.missing ?? []);
     const note = next.note ? [element('p', next.note)] : [];
-    return [element('p', next.message), copy, ...note, ...links, ...(missing === '' ? [] : [element('p', missing)]), result];
+    // Copy and the send links share one wrapped row, so the whole preview fits in a small window (task 26.4).
+    return { main: [element('p', next.message)], lower: [...actions(copy, ...links), ...note, ...(missing === '' ? [] : [element('p', missing)]), result] };
   }
 
   /**
-   * The "Ask me" box and its Send button (task 23.1). Enter in the box sends too. Keys typed in
-   * the box stop at the box, except Esc, so the Page's own key shortcuts don't act on the typing.
+   * The help group (tasks 23.1 and 24.10), in this keyboard order: the "Ask the Ghost" box, its
+   * Send button, the microphone when allowed, and the Ask_Someone_Button (9.1). Every help
+   * bubble shows it. Enter in the box sends too. Keys typed in the box stop at the box, except
+   * Esc, so the Page's own key shortcuts don't act on the typing.
    */
   function askBox(prefill = ''): Node[] {
-    if (!canAsk) return [];
     const box = element('div');
     box.className = 'ask';
     const label = element('label', ASK_LABEL);
     const input = element('input');
+    input.id = 'kg-ask';
+    label.htmlFor = input.id;
     input.type = 'text';
     input.maxLength = QUESTION_MAX_CHARS;
     input.autocomplete = 'off';
     input.enterKeyHint = 'send';
     input.value = prefill;
-    label.append(input);
     // Changing heard words stops them from going on their own (task 23.2).
     input.addEventListener('input', () => {
       if (state?.kind === 'heard' && state.sending) holdHeard();
@@ -324,13 +348,64 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
         if (type === 'keydown' && event.key === 'Enter' && !event.isComposing) sendQuestion(input.value);
       });
     }
-    box.append(label, send);
+    // The box, Send, and the microphone share one row, and the box takes the free width.
+    const row = element('div');
+    row.className = 'ask-row';
+    row.append(input, send);
     if (voiceShown()) {
       const talk = button(BUTTON_LABELS.talk, startListening);
       talk.className = 'talk';
-      box.append(talk);
+      row.append(talk);
     }
+    box.append(label, row);
     return [box];
+  }
+
+  /** The Ask_Someone_Button (9.1), which goes first in the row of buttons under the question box. */
+  function askSomeoneButton(): Node[] {
+    return onAskSomeone ? [button(BUTTON_LABELS.askSomeone, onAskSomeone)] : [];
+  }
+
+  /** One wrapped row of buttons. */
+  function actions(...nodes: Node[]): Node[] {
+    if (nodes.length === 0) return [];
+    const row = element('div');
+    row.className = 'actions';
+    row.append(...nodes);
+    return [row];
+  }
+
+  /** The lower part of the content region, which scrolls when the bubble is taller than its cap. */
+  function lowerPart(): HTMLElement | null {
+    return regions.content.querySelector(':scope > .lower');
+  }
+
+  /**
+   * A main part that scrolls by itself takes part in the Tab order, so a keyboard User can scroll it
+   * (WCAG 2.1.1). Chrome does this on its own for a scroller with no control in it. Setting it here makes
+   * it the same everywhere, and tells screen-reader checks. It is the first stop, as the text is first.
+   */
+  function markScrollable(): void {
+    const main = regions.content.querySelector<HTMLElement>(':scope > .main');
+    if (main === null) return;
+    if (main.scrollHeight > main.clientHeight + 1) main.tabIndex = 0;
+    else main.removeAttribute('tabindex');
+  }
+
+  /** Scrolls a control into view inside the lower part only. The main part never moves. */
+  function reveal(target: Element | null): void {
+    const lower = lowerPart();
+    if (lower === null || target === null || !lower.contains(target)) return;
+    const box = target.getBoundingClientRect();
+    const view = lower.getBoundingClientRect();
+    if (box.top < view.top) lower.scrollTop += box.top - view.top;
+    else if (box.bottom > view.bottom) lower.scrollTop += box.bottom - view.bottom;
+  }
+
+  /** Gives focus without the browser's own scrolling, then scrolls the lower part so the control shows. */
+  function focusKeep(target: HTMLElement): void {
+    target.focus({ preventScroll: true });
+    reveal(target);
   }
 
   /** Whether the microphone button may show: "Talk to me" on, Gemini chosen, and no Scam_Warning card (task 23.2). */
@@ -342,13 +417,14 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
   function focusButton(label: string, hadFocus: boolean): void {
     if (!hadFocus) return;
     const match = [...regions.content.querySelectorAll('button')].find((node) => node.textContent === label);
-    match?.focus({ preventScroll: true });
+    if (match !== undefined) focusKeep(match);
   }
 
   /** The User's press of the microphone button: records until the second press, the time limit, or silence. */
   function startListening(): void {
     if (voice === undefined || !voiceShown()) return;
     const hadFocus = focusInContent() !== null;
+    pauseSteps();
     speaker?.stop();                             // the Ghost's own voice must not be recorded
     show({ kind: 'listening' });
     focusButton(BUTTON_LABELS.stopListening, hadFocus);
@@ -362,7 +438,8 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
           focusButton(BUTTON_LABELS.dontSend, focused);
         } else {
           show({ kind: 'notice', text: voiceNotice(result), tryAgain: false });
-          if (focused) regions.content.querySelector('input')?.focus({ preventScroll: true });
+          const box = regions.content.querySelector('input');
+          if (focused && box !== null) focusKeep(box);
         }
       },
       () => undefined,
@@ -386,15 +463,29 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     const input = regions.content.querySelector('input');
     if (input !== null) {
       input.value = typed;
-      input.focus({ preventScroll: true });
+      focusKeep(input);
     }
   }
 
-  function render(next: BubbleState): Node[] {
+  /**
+   * The two parts of the content region (task 26.1). The main part holds the text, notes, and
+   * labels, and stays in view. The lower part holds the question group and the buttons, and is the
+   * only part that scrolls when the whole bubble is taller than its cap.
+   */
+  function render(next: BubbleState): { main: Node[]; lower: Node[] } {
     const close = (): Node => button(BUTTON_LABELS.close, closeBubble);
-    // The Ask_Someone_Button, in bubbles that a Summon opened (9.1).
-    const ask = (): Node[] => (summoned && onAskSomeone ? [button(BUTTON_LABELS.askSomeone, onAskSomeone)] : []);
     const nextStep = (): Node => button(BUTTON_LABELS.next, () => onNextStep?.());
+    // After a question asked during the steps, the way back to the same step (task 24.9).
+    // It names the step it returns to, and the full instruction is its accessible description (task 24.10).
+    const back = (): Node[] => {
+      if (pausedStep?.kind !== 'step' || !onResumeSteps) return [];
+      const full = element('span', pausedStep.step.instruction);
+      full.id = 'kg-back-description';
+      full.hidden = true;
+      const node = button(backToLabel(pausedStep.step.instruction), backToSteps);
+      node.setAttribute('aria-describedby', full.id);
+      return [node, full];
+    };
     // Each Safety_Note comes directly after its text (6.5, 6.6).
     const note = (text?: string): Node[] => (text ? [element('p', text)] : []);
     // The small, calm line that names the helper, after the answer's text and notes (21.3).
@@ -406,37 +497,67 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     };
     switch (next.kind) {
       case 'offer':
-        return [element('p', OFFER_MESSAGE), button(BUTTON_LABELS.accept, accept), button(BUTTON_LABELS.dismiss, dismiss)];
+        return { main: [element('p', OFFER_MESSAGE)], lower: actions(button(BUTTON_LABELS.accept, accept), button(BUTTON_LABELS.dismiss, dismiss)) };
       case 'waiting':
-        return [element('p', WAITING_MESSAGE), ...ask(), close()];
+        return { main: [element('p', WAITING_MESSAGE)], lower: [...askBox(), ...actions(...askSomeoneButton(), close())] };
       case 'summary':
-        canAsk = true;
-        return [element('p', next.text), ...note(next.safetyNote), ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote), nextStep(), ...askBox(), ...ask(), close()];
+        return {
+          main: [element('p', next.text), ...note(next.safetyNote), ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote)],
+          lower: [...askBox(), ...actions(...askSomeoneButton(), nextStep(), close())],
+        };
       case 'answer':
-        return [element('p', next.text), ...note(next.safetyNote), ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote), ...askBox(), ...ask(), close()];
+        return {
+          main: [element('p', next.text), ...note(next.safetyNote), ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote)],
+          lower: [...askBox(), ...actions(...askSomeoneButton(), ...back(), close())],
+        };
       case 'step':
-        // The stop button ends Show_Me_Mode by closing the bubble (5.9).
-        return [element('p', next.step.instruction), ...note(next.step.safetyNote), ...note(next.hint), ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote), nextStep(), button(BUTTON_LABELS.stop, closeBubble), ...ask(), close()];
+        // The help group comes first (task 24.10). The stop button ends Show_Me_Mode by closing the bubble (5.9).
+        return {
+          main: [
+            element('p', next.step.instruction),
+            ...note(next.step.safetyNote),
+            ...note(next.hint),
+            ...note(next.error && next.error.text !== '' ? pageSaysMessage(next.error.text) : undefined),
+            ...note(next.error?.advice),
+            ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote),
+          ],
+          lower: [...askBox(), ...actions(...askSomeoneButton(), nextStep(), button(BUTTON_LABELS.stop, closeBubble), close())],
+        };
       case 'notice':
-        return [element('p', next.text), ...(next.tryAgain ? [button(BUTTON_LABELS.tryAgain, () => startHelp('try-again'))] : []), ...askBox(next.question), ...ask(), close()];
-      case 'message-preview':
-        return [...renderPreview(next), close()];
+        return {
+          main: [element('p', next.text)],
+          lower: [...askBox(next.question), ...actions(...askSomeoneButton(), ...(next.tryAgain ? [button(BUTTON_LABELS.tryAgain, () => startHelp('try-again'))] : []), ...back(), close())],
+        };
+      case 'message-preview': {
+        const preview = renderPreview(next);
+        return { main: preview.main, lower: [...preview.lower, ...actions(close())] };
+      }
       case 'continue-helping':
-        return [close()];
+        return { main: [], lower: actions(close()) };
       case 'listening':
         return next.writing === true
-          ? [element('p', WRITING_MESSAGE), close()]
-          : [element('p', LISTENING_MESSAGE), button(BUTTON_LABELS.stopListening, stopListening), close()];
+          ? { main: [element('p', WRITING_MESSAGE)], lower: actions(close()) }
+          : { main: [element('p', LISTENING_MESSAGE)], lower: actions(button(BUTTON_LABELS.stopListening, stopListening), close()) };
       case 'heard':
-        return [
-          element('p', heardMessage(next.text)),
-          element('p', next.sending ? HEARD_SEND_NOTE : HEARD_HELD_NOTE),
-          ...(next.sending ? [button(BUTTON_LABELS.dontSend, holdHeard)] : []),
-          ...askBox(next.text),
-          ...ask(),
-          close(),
-        ];
+        return {
+          main: [element('p', heardMessage(next.text)), element('p', next.sending ? HEARD_SEND_NOTE : HEARD_HELD_NOTE)],
+          lower: [...actions(...(next.sending ? [button(BUTTON_LABELS.dontSend, holdHeard)] : [])), ...askBox(next.text), ...actions(...askSomeoneButton(), close())],
+        };
     }
+  }
+
+  /** The content region's two parts, the main part first. A part with nothing in it is left out. */
+  function renderParts(next: BubbleState): Node[] {
+    const { main, lower } = render(next);
+    const parts: Node[] = [];
+    for (const [name, nodes] of [['main', main], ['lower', lower]] as const) {
+      if (nodes.length === 0) continue;
+      const part = element('div');
+      part.className = name;
+      part.append(...nodes);
+      parts.push(part);
+    }
+    return parts;
   }
 
   /** Writes the new text into the role="status" region (14.4, 14.12), and reads it aloud (12.1). */
@@ -449,13 +570,13 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     regions.status.replaceChildren(element('p', spoken));
     // New text on a Page that is not shown is not read (12.12). Nothing is read while the microphone records.
     if (next.kind === 'listening') return;
-    // Only a shown answer or Page_Summary may go to Gemini's natural voice (task 23.3). The voice
-    // reads spokenText(), which leaves out the status notes (task 24.1).
+    // Only shown text may go to Gemini's natural voice. The voice reads spokenText(), which leaves
+    // out the status notes and the waiting message (task 24.1, 24.6).
     if (aloud === '') {
       speaker?.stop();
       return;
     }
-    if (current.voiceOutput && doc.visibilityState !== 'hidden') speaker?.speak(aloud, next.kind === 'summary' || next.kind === 'answer');
+    if (current.voiceOutput && doc.visibilityState !== 'hidden') speaker?.speak(aloud);
   }
 
   /**
@@ -482,9 +603,9 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     const focused = focusInContent();
     const label = focused instanceof HTMLButtonElement ? focused.textContent : null;
     state = next;
+    // The steps wait only through a question, its answer, and its notices (task 24.9).
+    if (next === null || !['waiting', 'answer', 'notice', 'listening', 'heard'].includes(next.kind)) pausedStep = null;
     if (next === null) {
-      summoned = false;
-      canAsk = false;
       history = [];
       regions.content.replaceChildren();
       regions.bubble.hidden = regions.warnings.childElementCount === 0;
@@ -492,12 +613,15 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       speaker?.stop();
       if (focused !== null) returnFocus();
     } else {
-      regions.content.replaceChildren(...render(next));
+      regions.content.replaceChildren(...renderParts(next));
+      // New content shows from its top, so no scroll area rests with a half-cut line at its top edge (tasks 26.1, 26.4).
+      for (const area of [regions.bubble, ...regions.content.querySelectorAll<HTMLElement>(':scope > .main, :scope > .lower')]) area.scrollTop = 0;
+      markScrollable();
       regions.bubble.hidden = false;
       overlay.setGhost(ghostFor(next));
       if (focused !== null) {
         const match = [...regions.content.querySelectorAll('button')].find((node) => node.textContent === label);
-        (match ?? regions.content).focus({ preventScroll: true });
+        focusKeep(match ?? regions.content);
       }
       announce(next);
       if (next.kind === 'waiting') startSlowWait(next);
@@ -507,6 +631,24 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     // Every open and close goes in a watch-event (1.11, 3.9). The same state again sends nothing.
     link.setBubbleShown(!regions.bubble.hidden);
     onShow?.(next);
+  }
+
+  /** A question asked while a step shows pauses Show_Me_Mode, which keeps its place (task 24.9). */
+  function pauseSteps(): void {
+    if (state?.kind !== 'step' || onResumeSteps === undefined) return;
+    pausedStep = state;
+    onPauseSteps?.();
+  }
+
+  /** The User's press of "Back to: …": Show_Me_Mode shows the same step, and focus goes to its "Next step" button. */
+  function backToSteps(): void {
+    if (pausedStep === null) return;
+    request += 1;                                // a question still on its way is dropped
+    help.cancel();
+    pausedStep = null;
+    onResumeSteps?.();
+    // The step may be gone if no step is left, and then the notice keeps focus where it was.
+    focusButton(BUTTON_LABELS.next, true);
   }
 
   /** Shows the waiting message at once, and asks for a Page_Summary (2.5, 4.1, 4.7). */
@@ -529,6 +671,7 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
   function sendQuestion(typed: string): void {
     const question = cleanQuestion(typed);
     if (question === '') return;
+    pauseSteps();
     show({ kind: 'waiting' });
     const number = ++request;
     help.askQuestion(question, history).then(
@@ -551,7 +694,8 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
           show(answer);
           if (outcome.target !== undefined) onAnswerTarget?.(outcome.target, answer);
         }
-        if (hadFocus) regions.content.querySelector('input')?.focus({ preventScroll: true });
+        const box = regions.content.querySelector('input');
+        if (hadFocus && box !== null) focusKeep(box);
       },
       () => undefined,
     );
@@ -589,6 +733,8 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     },
     { capture: true, signal },
   );
+  // A resize or a new Text_Size can make the main part start or stop scrolling.
+  view?.addEventListener('resize', markScrollable, { signal });
   // Reading stops when the User leaves the Page (12.5).
   view?.addEventListener('pagehide', () => speaker?.stop(), { signal });
   // A Scam_Warning card hides the microphone button, and stops a recording at once (task 23.2).
@@ -608,7 +754,7 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     // While focus is outside the overlay, the shadow root has no activeElement.
     const active = doc.activeElement;
     if (root !== doc && root.activeElement === null && active !== null && active !== doc.body) returnTo = active;
-    target.focus();
+    focusKeep(target);
   }
 
   return {
@@ -643,8 +789,6 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
         // A toolbar Summon replaces the offer, as accepting it would.
         link.reportOffer('accepted');
       }
-      summoned = true;
-      canAsk = true;
       startHelp('summon');
       if (source === 'shortcut') focusBubble(regions.content);
       return { summoned: true, pageKey: pageKey() };

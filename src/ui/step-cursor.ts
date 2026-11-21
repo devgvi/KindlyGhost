@@ -10,6 +10,11 @@ export interface StepCursor<T extends { selector: string }> {
    * when no step is left. The steps it passes over are skipped for good.
    */
   next(): { step: T; element: Element; index: number } | null;
+  /**
+   * The step that next() gave last, checked again: it comes back with its element if its
+   * selector still matches exactly one element, and null if not. It moves nothing on.
+   */
+  again(): { step: T; element: Element; index: number } | null;
   /** How many steps have not been shown or skipped yet. */
   readonly remaining: number;
 }
@@ -18,6 +23,13 @@ export function stepCursor<T extends { selector: string }>(steps: readonly T[], 
   const plan = [...steps];
   let position = 0;
   return {
+    again() {
+      const index = position - 1;
+      const step = plan[index];
+      if (step === undefined) return null;
+      const element = onlyMatch(root, step.selector);
+      return element === null ? null : { step, element, index };
+    },
     next() {
       while (position < plan.length) {
         const index = position++;

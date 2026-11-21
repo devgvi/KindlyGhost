@@ -84,7 +84,7 @@ it('replaces the offer with the waiting message on accept, and sends the help-re
   (regions.content.querySelector('button') as HTMLButtonElement).click();
   expect(bubble.state).toEqual({ kind: 'waiting' });
   expect(regions.content.querySelector('p')?.textContent).toBe(WAITING_MESSAGE);
-  expect(buttons()).toEqual([BUTTON_LABELS.close]);
+  expect(buttons()).toEqual([BUTTON_LABELS.send, BUTTON_LABELS.close]);
   expect(reports).toEqual(['bubble:true', 'offer:accepted']);
   expect(reasons()).toEqual(['accept']);
 });
@@ -101,7 +101,7 @@ it('adds "Still working on it." once after SLOW_WAIT_MS, keeping the close butto
   expect(regions.status.textContent).toBe(SLOW_WAIT_MESSAGE);
   await vi.advanceTimersByTimeAsync(SLOW_WAIT_MS * 2);
   expect(lines()).toEqual([WAITING_MESSAGE, SLOW_WAIT_MESSAGE]);   // once, never again or flashing
-  expect(buttons()).toEqual([BUTTON_LABELS.close]);
+  expect(buttons()).toEqual([BUTTON_LABELS.send, BUTTON_LABELS.close]);
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   expect(bubble.state).toBeNull();
 });

@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   hesitationMs: HESITATION_MS,
   abandonMs: ABANDON_MS,
   voiceOutput: false,                            // so the Ghost never starts talking unannounced
+  localVoiceFallback: false,                     // the computer's voice sounds robotic, so it reads only when asked (task 24.6)
   textSize: 100,
   quietMode: false,
   modelLocation: 'on-device',
@@ -72,6 +73,7 @@ export const SETTING_RULES: { readonly [K in Exclude<keyof Settings, 'caregiver'
   hesitationMs: wholeSecondsIn(HESITATION_RANGE_MS),
   abandonMs: wholeSecondsIn(ABANDON_RANGE_MS),
   voiceOutput: isBoolean,
+  localVoiceFallback: isBoolean,
   textSize: wholeNumberIn(TEXT_SIZE_RANGE),
   quietMode: isBoolean,
   modelLocation: (value): value is ModelLocation => value === 'on-device' || value === 'cloud',
@@ -100,6 +102,7 @@ export interface PanelValues {
   hesitationMs: number;
   abandonMs: number;
   voiceOutput: boolean;
+  localVoiceFallback: boolean;
   textSize: number;
   quietMode: boolean;
   name: string;
@@ -123,6 +126,7 @@ function wholeNumberOf(input: unknown): number {
 function parsePanelValue(key: PanelKey, input: unknown): PanelValues[PanelKey] | undefined {
   switch (key) {
     case 'voiceOutput':
+    case 'localVoiceFallback':
     case 'quietMode':
       return SETTING_RULES[key](input) ? input : undefined;
     case 'offerBudget':
@@ -191,6 +195,7 @@ export function readSettings(raw: unknown): Settings {
     hesitationMs: pick(raw, 'hesitationMs', SETTING_RULES.hesitationMs, DEFAULT_SETTINGS.hesitationMs),
     abandonMs: pick(raw, 'abandonMs', SETTING_RULES.abandonMs, DEFAULT_SETTINGS.abandonMs),
     voiceOutput: pick(raw, 'voiceOutput', SETTING_RULES.voiceOutput, DEFAULT_SETTINGS.voiceOutput),
+    localVoiceFallback: pick(raw, 'localVoiceFallback', SETTING_RULES.localVoiceFallback, DEFAULT_SETTINGS.localVoiceFallback),
     textSize: pick(raw, 'textSize', SETTING_RULES.textSize, DEFAULT_SETTINGS.textSize),
     quietMode: pick(raw, 'quietMode', SETTING_RULES.quietMode, DEFAULT_SETTINGS.quietMode),
     modelLocation: pick(raw, 'modelLocation', SETTING_RULES.modelLocation, DEFAULT_SETTINGS.modelLocation),
@@ -224,6 +229,7 @@ export function toTabSettings(settings: Settings, summonShortcut: string): TabSe
     hesitationMs: settings.hesitationMs,
     abandonMs: settings.abandonMs,
     voiceOutput: settings.voiceOutput,
+    localVoiceFallback: settings.localVoiceFallback,   // a flag only
     textSize: settings.textSize,
     quietMode: settings.quietMode,
     modelLocation: settings.modelLocation,

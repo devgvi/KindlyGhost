@@ -14,6 +14,7 @@
     "test:e2e": "playwright test",
     "test:axe": "playwright test tests/e2e/axe.spec.ts",
     "dev:browser": "node tools/dev-browser.ts",
+    "record:demo": "node tools/record-demo.ts",
     "sprites": "node tools/sprites/generate.ts",
     "check:addresses": "node tools/check-real-addresses.ts",
     "check:gemini": "node tools/check-gemini.ts",

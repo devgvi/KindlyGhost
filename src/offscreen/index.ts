@@ -1,20 +1,28 @@
 // Offscreen document entry point. The service worker opens it for On_Device_Model calls
 // (design.md "Manifest permissions", `offscreen`) and for voice questions (task 23.2). Content
 // script messages reach this page too, so it answers only messages from the extension itself:
-// `model-run` and `model-status` from its own pages and worker, and `record-start` and
-// `record-stop` from the service worker alone, and so do `play-audio` and `stop-audio` (task 24.1,
-// 24.4). It plays with an <audio> element, from a WAV Blob object URL.
+// `model-run` and `model-status` from its own pages and worker, and `record-start`,
+// `record-stop`, `play-audio`, and `stop-audio` from the extension's own contexts with no tab
+// (task 24.1, 24.4, 24.8). It plays with an <audio> element, from a WAV Blob object URL.
 import { readAvailability } from '../helper/prompt-api.ts';
-import type { Message } from '../shared/messages.ts';
+import type { Message, OffscreenReadyMessage } from '../shared/messages.ts';
 import { playAudio, stopAudio } from './audio.ts';
 import { answerModelRun } from './model-run.ts';
 import { record, stopRecording } from './recorder.ts';
 
-/** Whether a message comes from the extension's service worker, and not from a tab or another page. */
+/**
+ * Whether a message comes from the extension itself and not from a tab or another extension
+ * (task 24.8). Chrome may leave out `url` for a message from the service worker, or give another
+ * one, so the rule is: the extension's id, no tab, and an `origin` or `url`, when there is one,
+ * on the extension's own address.
+ */
 export function fromServiceWorker(sender: chrome.runtime.MessageSender): boolean {
-  const worker = chrome.runtime.getManifest().background;
-  const script = worker !== undefined && 'service_worker' in worker ? worker.service_worker : undefined;
-  return sender.id === chrome.runtime.id && sender.tab === undefined && script !== undefined && sender.url === chrome.runtime.getURL(script);
+  if (sender.id !== chrome.runtime.id || sender.tab !== undefined) return false;
+  const own = chrome.runtime.getURL('');
+  if (sender.url !== undefined && !sender.url.startsWith(own)) return false;
+  // An origin has no slash at the end, and the extension's address has one.
+  if (sender.origin !== undefined && !`${sender.origin}/`.startsWith(own)) return false;
+  return true;
 }
 
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
@@ -52,3 +60,10 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
   answerModelRun(message).then(sendResponse, () => sendResponse({ ok: false, error: 'Error' }));
   return true;                                   // keeps the channel open for the reply
 });
+
+// The listener is registered, so the service worker may send now (task 24.8).
+try {
+  chrome.runtime.sendMessage({ type: 'offscreen-ready' } satisfies OffscreenReadyMessage)?.catch(() => undefined);
+} catch {
+  // No service worker to tell. It stops waiting by itself.
+}

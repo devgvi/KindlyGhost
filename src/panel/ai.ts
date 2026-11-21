@@ -12,6 +12,7 @@ import { validateSetting } from '../shared/settings.ts';
 import type { CloudProblem, TestHelperMessage, TestHelperReply } from '../shared/messages.ts';
 import type { ModelLocation, OnDeviceStatus, Settings } from '../shared/types.ts';
 import { answeredByText, cloudProblemText, isBusy, isKeyProblem } from '../ui/answered-by.ts';
+import { onWindows, type PlatformInfo } from '../ui/caregiver-message.ts';
 import { DETAILS_LABELS, FLAG_ADDRESSES, diagnose, readFacts, type DiagnosisKind, type Facts } from './diagnosis.ts';
 import type { Persist } from './panel.ts';
 import {
@@ -32,6 +33,7 @@ import {
   DOWNLOAD_LABEL,
   DOWNLOAD_PROGRESS,
   FIELD_LABELS,
+  FLAG_EXPLAINER,
   KEY_LINK_TEXT,
   KEY_STATUS,
   MODEL_LABELS,
@@ -39,6 +41,7 @@ import {
   MODEL_LEGEND,
   NEED_KEY_MESSAGE,
   ON_DEVICE_STATUS_TEXT,
+  PASTE_KEYS,
   REMOVE_KEY_LABEL,
   SAVE_KEY_LABEL,
   SECTION_TITLES,
@@ -63,6 +66,7 @@ import {
   TALK_TO_ME_LABEL,
   UNAVAILABLE_AFTER,
   UNAVAILABLE_STEPS,
+  UNAVAILABLE_SUMMARY,
 } from './text.ts';
 
 export const KEY_PAGE_URL = 'https://aistudio.google.com/apikey';
@@ -524,6 +528,22 @@ function detailLines(facts: Facts): string[] {
   ];
 }
 
+/**
+ * How to paste on this computer (task 24.7): "Command V" on a Mac, "Control V" on Windows, and
+ * both when the computer is not known. It uses the platform check that the Caregiver_Message uses.
+ */
+export function pasteWording(nav: PlatformInfo = navigator): string {
+  if (onWindows(nav)) return PASTE_KEYS.windows;
+  const name = nav.userAgentData?.platform || nav.platform || nav.userAgent || '';
+  return /mac/i.test(name) ? PASTE_KEYS.mac : PASTE_KEYS.both;
+}
+
+/** The numbered steps for "unavailable", with the paste words for this computer. */
+export function unavailableSteps(nav: PlatformInfo = navigator): string[] {
+  const paste = pasteWording(nav);
+  return UNAVAILABLE_STEPS.map((text) => text.replace('<paste>', paste));
+}
+
 /** The one next step for a case. Empty for a case with nothing to do. */
 export function diagnosisStep(kind: DiagnosisKind, facts: Facts): string {
   return DIAGNOSIS_STEPS[kind].replace('<version>', String(facts.chromeMajor ?? ''));
@@ -548,10 +568,17 @@ function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; s
   const after = doc.createElement('p');
   after.textContent = MISSING_AFTER;
 
-  // The numbered steps for "unavailable".
+  // The numbered steps for "unavailable", in a "Show me how" box that opens for that case (task 24.7).
+  const how = doc.createElement('details');
+  how.id = 'on-device-unavailable-how';
+  const howSummary = doc.createElement('summary');
+  howSummary.textContent = UNAVAILABLE_SUMMARY;
+  const explainer = doc.createElement('p');
+  explainer.textContent = FLAG_EXPLAINER;
   const steps = doc.createElement('ol');
   steps.id = 'on-device-unavailable-steps';
-  const items = UNAVAILABLE_STEPS.map((text) => {
+  how.append(howSummary, explainer, steps);
+  const items = unavailableSteps().map((text) => {
     const item = doc.createElement('li');
     item.append(text);
     return item;
@@ -561,37 +588,40 @@ function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; s
   needs.textContent = `${STATED_NEEDS} ${STATED_NEEDS_NOTE}`;
   const stopLine = doc.createElement('p');
   stopLine.textContent = UNAVAILABLE_AFTER;
-  steps.hidden = needs.hidden = stopLine.hidden = true;
+  how.hidden = needs.hidden = stopLine.hidden = true;
 
-  // Chrome blocks links to its own pages from an extension, so each address is text with a "Copy" button.
-  const copied = doc.createElement('p');
-  copied.setAttribute('role', 'status');
-  copied.id = 'on-device-copy-status';
+  // Chrome blocks links to its own pages from an extension, so each address is text with a "Copy it"
+  // button. Each address has its own status, so "Copied it." shows next to the one that was copied.
   const rows = FLAG_ADDRESSES.map((address, index) => {
     const row = doc.createElement('p');
     const code = doc.createElement('code');
     code.textContent = address;
     const copy = button(doc, COPY_LABEL);
     copy.setAttribute('aria-label', COPY_NAMES[index] ?? COPY_LABEL);
+    const copied = doc.createElement('span');
+    copied.setAttribute('role', 'status');
+    copied.id = `on-device-copy-status-${index + 1}`;
     copy.addEventListener('click', () => {
       copied.textContent = '';
       void copyText(address).then((ok) => {
         copied.textContent = ok ? COPIED_MESSAGE : COPY_FAILED;
       });
     });
-    row.append(code, ' ', copy);
+    row.append(code, ' ', copy, ' ', copied);
     return row;
   });
 
   const again = button(doc, CHECK_AGAIN_LABEL);
   again.addEventListener('click', check);
   const details = doc.createElement('details');
+  details.id = 'on-device-details';
   const summary = doc.createElement('summary');
   summary.textContent = DETAILS_SUMMARY;
   const lines = doc.createElement('div');
   details.append(summary, lines);
-  part.append(title, stepLine, addresses, after, steps, needs, stopLine, copied, again, details);
+  part.append(title, stepLine, addresses, after, how, needs, stopLine, again, details);
   let current = '';
+  let previous: DiagnosisKind | undefined;
   return {
     part,
     step: () => current,
@@ -600,12 +630,15 @@ function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; s
       stepLine.textContent = diagnosisStep(kind, facts);
       const unavailable = kind === 'unavailable';
       addresses.hidden = after.hidden = kind !== 'missing';
-      steps.hidden = needs.hidden = stopLine.hidden = !unavailable;
+      how.hidden = needs.hidden = stopLine.hidden = !unavailable;
+      // "Show me how" opens when the case becomes "unavailable". A later check leaves it as the User set it.
+      if (unavailable && previous !== 'unavailable') how.open = true;
+      previous = kind;
       // The same two rows move between the list and the "missing" box, so each address shows once.
       steps.replaceChildren(...(unavailable ? items : []));
       if (unavailable) {
         items[0]?.append(rows[0] as HTMLElement);
-        items[1]?.append(rows[1] as HTMLElement);
+        items[5]?.append(rows[1] as HTMLElement);
       } else {
         addresses.append(...rows);
       }

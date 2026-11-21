@@ -6,10 +6,10 @@
 export interface Speaker {
   /**
    * Stops any earlier text first, then reads this text. With no voice on the User's computer, it
-   * does nothing (12.2, 12.11). `answer` marks a shown answer or Page_Summary, the only text that
-   * the natural voice (natural-speaker.ts, task 23.3) may send to Gemini. The local voice ignores it.
+   * does nothing (12.2, 12.11). The text is only shown text, never the notes or the settings
+   * text, because the natural voice (natural-speaker.ts) may send it to Gemini (task 24.6).
    */
-  speak(text: string, answer?: boolean): void;
+  speak(text: string): void;
   stop(): void;
   /** Runs when reading aloud starts or ends, to show and hide the stop-speaking button (12.4). */
   onSpeakingChange(listener: (speaking: boolean) => void): void;

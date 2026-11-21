@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Checks typed questions (task 23.1): grounding of the answer's target, the Local_Fallback's
-// answer, the redaction and history in the request, and the bubble's "Ask me" box.
+// answer, the redaction and history in the request, and the bubble's "Ask the Ghost" box.
 // Criteria: 4.1, 5.11, 5.15, 6.2, 7.5.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkAnswer } from '../../src/helper/answers.ts';
@@ -64,7 +64,7 @@ describe('the Helper side', () => {
   });
 });
 
-describe('the "Ask me" box', () => {
+describe('the "Ask the Ghost" box', () => {
   let regions: OverlayRegions;
   let root: ShadowRoot;
   let bubble: SpeechBubble;
@@ -120,7 +120,7 @@ describe('the "Ask me" box', () => {
     bubble.summon('toolbar');
     await settle();
     expect(bubble.state?.kind).toBe('summary');
-    expect(input().closest('label')?.textContent).toBe(ASK_LABEL);
+    expect(input().labels?.[0]?.textContent).toBe(ASK_LABEL);
     expect([...regions.content.querySelectorAll('button')].map((node) => node.textContent)).toContain(BUTTON_LABELS.send);
     await askByEnter('  Where is 4111 1111 1111 1111?  ');
     expect(sent[0]).toMatchObject({ question: `Where is ${REDACTED_TEXT}?`, history: [] });

@@ -1,6 +1,7 @@
-// The natural voice (task 23.3, 24.1, 24.4; 12.1, 12.2, 12.4, 12.5). With Gemini chosen, a shown answer
-// or Page_Summary is read by Gemini's speech model, and every other text by the local voice from
-// speaker.ts. It is a Speaker, so the Speech_Bubble stops it the same way in every case: close,
+// The natural voice (task 23.3, 24.1, 24.4, 24.6; 12.1, 12.2, 12.4, 12.5). With Gemini chosen, every
+// text that the bubble reads aloud is read by Gemini's speech model, and the local voice from
+// speaker.ts reads only for the Caregiver who turned on "use the computer's voice" (task 24.6),
+// or when Gemini is not chosen. It is a Speaker, so the Speech_Bubble stops it the same way in every case: close,
 // Esc, pagehide, a new text, the setting turned off, and the stop-speaking button.
 //
 // The sound plays in the offscreen document, not in the Page: Chrome lets a Page's AudioContext
@@ -8,9 +9,11 @@
 // asks the service worker (the speak message) and waits for its reply, which comes when the
 // sound has started, and for a speech-ended message after that. Each text is read once. The
 // local voice starts only when the natural voice has failed, said it is not set up, or has not
-// started within NATURAL_VOICE_WAIT_MS, and the natural voice is told to stop first. It never
-// starts while the natural voice plays or is about to play. When "Read my words out loud" is
-// off, the service worker answers `muted`, and nothing is read at all.
+// started within NATURAL_VOICE_WAIT_MS, and the natural voice is told to stop first, and only
+// when `localFallback()` is true. With it false, a failed natural voice means silence: the text
+// stays on the screen, and the reason is still written down. The local voice never starts while
+// the natural voice plays or is about to play. When "Read my words out loud" is off, the service
+// worker answers `muted`, and nothing is read at all.
 //
 // The request goes out the moment the text is known, and the Speech_Bubble shows the text at once
 // and never waits for the sound (task 24.4). The local voice also starts only after the reason
@@ -33,10 +36,12 @@ export interface RemoteVoice {
 }
 
 export interface NaturalSpeakerOptions {
-  /** The local voice, for every text that is not an answer and for each fallback. */
+  /** The local voice, for every text while Gemini is not chosen, and for a fallback when `localFallback()` is true. */
   local: Speaker | null;
   /** Whether Gemini is chosen now. Without it, every text goes to the local voice. */
   useCloud: () => boolean;
+  /** Whether the Caregiver allows the local voice when Gemini's voice can't play (`localVoiceFallback`). Without it, a failure is silent. */
+  localFallback?: () => boolean;
   remote: RemoteVoice | null;
   timeoutMs?: number;
 }
@@ -44,8 +49,8 @@ export interface NaturalSpeakerOptions {
 /** The longest wait for the service worker to write a failure down, so a lost reply never keeps the local voice silent. */
 const REPORT_WAIT_MS = 1_000;
 
-/** The local Speaker with Gemini's natural voice for answers. Null when neither voice can play. */
-export function createNaturalSpeaker({ local, useCloud, remote, timeoutMs = NATURAL_VOICE_WAIT_MS }: NaturalSpeakerOptions): Speaker | null {
+/** The local Speaker with Gemini's natural voice for every text. Null when neither voice can play. */
+export function createNaturalSpeaker({ local, useCloud, localFallback = () => false, remote, timeoutMs = NATURAL_VOICE_WAIT_MS }: NaturalSpeakerOptions): Speaker | null {
   if (remote === null) return local;
   const listeners: ((speaking: boolean) => void)[] = [];
   let localSpeaking = false;
@@ -105,15 +110,22 @@ export function createNaturalSpeaker({ local, useCloud, remote, timeoutMs = NATU
 
   /**
    * Reads the text with the local voice in place of the natural one, if this turn is still
-   * current. With `record`, the reason is written down first (the service worker has already
+   * current and the Caregiver allows it. With the local voice off, nothing is read: the text
+   * stays on the screen, and the reason is still written down. `always` is for Gemini not being set up, which is no failure. With `record`, the reason is written down first (the service worker has already
    * done it for a reply that says `failed`), and the stop-speaking button stays meanwhile.
    */
-  function fallBack(mine: number, text: string, record: boolean): void {
+  function fallBack(mine: number, text: string, record: boolean, always = false): void {
     if (mine !== turn) return;
     turn += 1;
     const later = turn;
     // The natural voice stops first, so a late start never plays over the local voice.
     endCloud();
+    if (!always && !localFallback()) {
+      // Silence: the stop-speaking button goes at once, and the reason is still written down.
+      setCloudBusy(false);
+      if (record) void (remote?.report() ?? Promise.resolve()).catch(() => undefined);
+      return;
+    }
     const read = (): void => {
       // A newer text or a stop came while the failure was written down.
       if (later !== turn) return;
@@ -155,11 +167,11 @@ export function createNaturalSpeaker({ local, useCloud, remote, timeoutMs = NATU
   }
 
   return {
-    speak(text, answer = false) {
+    speak(text) {
       turn += 1;
       const mine = turn;
       endCloud();
-      if (!answer || !useCloud() || text.trim() === '') {
+      if (!useCloud() || text.trim() === '') {
         local?.speak(text);
         setCloudBusy(false);
         return;
@@ -173,9 +185,10 @@ export function createNaturalSpeaker({ local, useCloud, remote, timeoutMs = NATU
         (reply) => {
           if (mine !== turn) return;
           if (reply.ok) started(mine);
-          // Off means that Gemini isn't set up for the natural voice, and muted that nothing may be read.
+          // Off means that Gemini isn't set up (no key), so the local voice reads as if Gemini were not chosen.
+          // Muted means that nothing may be read.
           else if (reply.problem === 'muted') stop();
-          else fallBack(mine, text, false);
+          else fallBack(mine, text, false, reply.problem === 'off');
         },
         () => fallBack(mine, text, true),
       );

@@ -5,6 +5,7 @@
 // into view and listens for the User's own change, focusout, and click, and never acts on the Page.
 // It also points at the element that answers a typed question (task 23.1), in the same way.
 import { onlyMatch } from '../helper/grounding.ts';
+import { ERROR_SETTLE_MS } from '../shared/constants.ts';
 import type { AnswerNote, CloudProblem } from '../shared/messages.ts';
 import type { GuidanceStep, HelperName, QuestionTarget } from '../shared/types.ts';
 import { isFilled, type FieldElement } from '../watcher/fields.ts';
@@ -13,7 +14,8 @@ import type { BubbleState, SpeechBubble } from './bubble.ts';
 import type { GhostState } from './ghost-sprite.ts';
 import type { Overlay } from './overlay.ts';
 import { stepCursor, type StepCursor } from './step-cursor.ts';
-import { COULD_NOT_READ_MESSAGE, NO_MORE_STEPS_MESSAGE, NO_STEP_MESSAGE } from './text.ts';
+import { fieldError, shortError } from './step-error.ts';
+import { COULD_NOT_READ_MESSAGE, ERROR_ADVICE, explainErrorQuestion, NO_MORE_STEPS_MESSAGE, NO_STEP_MESSAGE } from './text.ts';
 
 export interface Box {
   left: number;
@@ -31,6 +33,9 @@ export interface Placement {
 
 /** The space in px between the Target_Element and the Ghost with its bubble. */
 const GAP = 12;
+
+/** The space in px between the bubble's lower edge and the Ghost. */
+const GHOST_GAP = 4;
 
 /** The space in px around the Target_Element inside the Spotlight. */
 const SPOTLIGHT_PAD = 4;
@@ -82,6 +87,16 @@ export interface ShowMeOptions {
   bubble: SpeechBubble;
   help: HelpRequester;
   doc?: Document;
+  /** Whether Gemini or the on-device AI is on, so a page error is explained by asking it (task 24.11). Without it, the fixed hint shows. */
+  explainErrors?: () => boolean;
+}
+
+/** An AI's explanation of one page error, kept so the same error text is asked about once per step. */
+interface Explained {
+  answer: string;
+  answeredBy: HelperName;
+  cloudProblem?: CloudProblem;
+  answerNote?: AnswerNote;
 }
 
 export interface ShowMe {
@@ -99,20 +114,32 @@ export interface ShowMe {
    * that answer. It never clicks, focuses, or changes the element.
    */
   pointAt(target: QuestionTarget, state: BubbleState): void;
+  /** For the bubble's onPauseSteps: a question was asked during the steps, so Show_Me_Mode waits and keeps its place (task 24.9). */
+  pause(): void;
+  /** For the bubble's onResumeSteps: shows the same step again, or the next one if the User finished it (task 24.9). */
+  resume(): void;
 }
 
 function isField(element: Element): element is FieldElement {
   return element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement;
 }
 
-export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOptions): ShowMe {
+export function startShowMe({ overlay, bubble, help, doc = document, explainErrors }: ShowMeOptions): ShowMe {
   const { regions } = overlay;
   const view = doc.defaultView;
   let cursor: StepCursor<GuidanceStep> | null = null;
-  let current: { state: BubbleState; step: GuidanceStep; element: Element } | null = null;
+  // errorText: the page error that the step shows now (task 24.11)
+  let current: { state: BubbleState; step: GuidanceStep; element: Element; errorText?: string } | null = null;
+  // The wait after the User's change, focusout, or click, before the step completes (task 24.11).
+  let settling: { observer: MutationObserver; timer: ReturnType<typeof setTimeout> } | null = null;
+  // The AI's explanation of each distinct error text of this step: 'asking', 'none', or the answer.
+  const explanations = new Map<string, Explained | 'asking' | 'none'>();
   let listeners: AbortController | null = null;
   let observers: { disconnect(): void }[] = [];
   let frame: number | undefined;
+  // Show_Me_Mode waits while a question and its answer show (task 24.9). The cursor keeps its place.
+  let paused = false;
+  let doneWhilePaused = false;                   // the User finished the step while the answer showed
   let answeredBy: HelperName | undefined;        // the helper that gave the Guidance_Steps, for each step's label (21.3)
   let cloudProblem: CloudProblem | undefined;    // why Gemini didn't give them, for the same label (22.3)
   let answerNote: AnswerNote | undefined;        // how a too-hard AI answer was used, for the same label (22.6)
@@ -134,8 +161,12 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
   /** Ends Show_Me_Mode and removes the Spotlight at once (5.18). The bubble sets the Ghost's next state. */
   function end(): void {
     if (cursor === null) return;
+    cancelSettle();
+    explanations.clear();
     cursor = null;
     current = null;
+    paused = false;
+    doneWhilePaused = false;
     listeners?.abort();
     listeners = null;
     for (const observer of observers) observer.disconnect();
@@ -148,7 +179,7 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
 
   /** Draws the Spotlight on the Target_Element and puts the Ghost and the bubble beside it. */
   function draw(): void {
-    if (current === null || view === null) return;
+    if (current === null || view === null || paused) return;
     const { element, step } = current;
     // A Target_Element that left the Page or stopped matching counts as a skip (5.12).
     if (!element.isConnected || onlyMatch(doc, step.selector) !== element) {
@@ -169,14 +200,20 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
       height: `${rect.height + 2 * SPOTLIGHT_PAD}px`,
     });
     regions.spotlight.hidden = false;
+    // The bubble is measured at the left edge, where it has all the width it may take. Measured
+    // where it was last put, a bubble that sits near the right edge would be narrower, and its
+    // text would wrap to more lines once it moves, so it would grow over the Ghost (task 26.1).
+    Object.assign(regions.bubble.style, { left: '0px', top: '0px', right: 'auto', bottom: 'auto' });
     const bubbleBox = regions.bubble.getBoundingClientRect();
     const ghostBox = regions.ghost.getBoundingClientRect();
     const size = { width: Math.max(bubbleBox.width, ghostBox.width), height: bubbleBox.height + ghostBox.height };
     const spot = placeGroup(rect, size, { width: view.innerWidth, height: view.innerHeight });
     // The bubble sits on top and the Ghost below it, on the side that faces the Target_Element.
     const ghostLeft = spot.point === 'point-right' ? spot.left + size.width - ghostBox.width : spot.left;
-    Object.assign(regions.bubble.style, { left: `${spot.left}px`, top: `${spot.top}px`, right: 'auto', bottom: 'auto' });
-    Object.assign(regions.ghost.style, { left: `${ghostLeft}px`, top: `${spot.top + bubbleBox.height}px`, right: 'auto', bottom: 'auto' });
+    Object.assign(regions.bubble.style, { left: `${spot.left}px`, top: `${spot.top}px` });
+    // The Ghost goes under the bubble's real lower edge, with a small gap.
+    const bubbleBottom = regions.bubble.getBoundingClientRect().bottom;
+    Object.assign(regions.ghost.style, { left: `${ghostLeft}px`, top: `${Math.max(bubbleBottom, spot.top + bubbleBox.height) + GHOST_GAP}px`, right: 'auto', bottom: 'auto' });
     overlay.setGhost(spot.point);
   }
 
@@ -200,7 +237,7 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
   }
 
   function pointAt(target: QuestionTarget, state: BubbleState): void {
-    if (cursor !== null || bubble.state !== state || view === null) return;
+    if ((cursor !== null && !paused) || bubble.state !== state || view === null) return;
     const element = onlyMatch(doc, target.selector);
     if (element === null) return;
     stopPointing();
@@ -223,7 +260,7 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
 
   /** One redraw per animation frame, after scrolling, resizing, or a change to the Page (5.5). */
   function schedule(): void {
-    if (frame !== undefined || view === null || cursor === null) return;
+    if (frame !== undefined || view === null || cursor === null || paused) return;
     frame = view.requestAnimationFrame(() => {
       frame = undefined;
       draw();
@@ -235,29 +272,61 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
     return rect.top >= 0 && rect.left >= 0 && rect.bottom <= (view?.innerHeight ?? 0) && rect.right <= (view?.innerWidth ?? 0);
   }
 
-  /** Highlights the step's Target_Element, scrolled fully into view first (5.2, 5.3, 5.10). */
-  function highlight(step: GuidanceStep, element: Element): void {
+  /**
+   * Highlights the step's Target_Element, scrolled fully into view first (5.2, 5.3, 5.10). With
+   * a page error (task 24.11), the step shows again with the quote and the advice, and the AI's
+   * explanation labels the answer in place of the helper that gave the steps.
+   */
+  function highlight(step: GuidanceStep, element: Element, error?: { text: string; advice: string; explained?: Explained }): void {
     if (!inView(element) && typeof element.scrollIntoView === 'function') {
       element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: overlay.reducedMotion ? 'instant' : 'smooth' });
     }
     // The autofill hint waits while a Scam_Warning card is shown, as the Page may be a scam (19.2).
     const warned = regions.warnings.childElementCount > 0;
+    const labels = error?.explained ?? { answeredBy, cloudProblem, answerNote };
     const state: BubbleState = {
       kind: 'step',
       step,
-      ...(step.hint === undefined || warned ? {} : { hint: step.hint }),
-      ...(answeredBy === undefined ? {} : { answeredBy }),
-      ...(cloudProblem === undefined ? {} : { cloudProblem }),
-      ...(answerNote === undefined ? {} : { answerNote }),
+      ...(step.hint === undefined || warned || error !== undefined ? {} : { hint: step.hint }),
+      ...(error === undefined ? {} : { error: { text: error.text, advice: error.advice } }),
+      ...(labels.answeredBy === undefined ? {} : { answeredBy: labels.answeredBy }),
+      ...(labels.cloudProblem === undefined ? {} : { cloudProblem: labels.cloudProblem }),
+      ...(labels.answerNote === undefined ? {} : { answerNote: labels.answerNote }),
     };
-    current = { state, step, element };
+    current = { state, step, element, ...(error === undefined ? {} : { errorText: error.text }) };
     bubble.show(state);
     draw();
+  }
+
+  /** A question was asked: the step's Spotlight goes, and the cursor stays where it is (task 24.9). */
+  function pause(): void {
+    if (cursor === null || current === null || paused) return;
+    paused = true;
+    doneWhilePaused = settling !== null;         // a wait for the page's error counts as the User finishing the step
+    cancelSettle();
+    if (frame !== undefined) view?.cancelAnimationFrame(frame);
+    frame = undefined;
+    regions.spotlight.hidden = true;
+    clearPosition();
+  }
+
+  /** "Back to: ...": the same step again if it still matches and is not done, and the next one if not. */
+  function resume(): void {
+    if (cursor === null || !paused) return;
+    paused = false;
+    stopPointing();
+    const done = doneWhilePaused;
+    doneWhilePaused = false;
+    const again = done ? null : cursor.again();
+    if (again === null) advance();
+    else highlight(again.step, again.element);
   }
 
   /** Moves on to the next step that still matches, or ends Show_Me_Mode with the 5.8 message. */
   function advance(): void {
     if (cursor === null) return;
+    cancelSettle();
+    explanations.clear();
     const found = cursor.next();
     if (found === null) {
       end();
@@ -277,6 +346,79 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
     return event.type === 'click' && element.contains(target);
   }
 
+  function cancelSettle(): void {
+    if (settling === null) return;
+    clearTimeout(settling.timer);
+    settling.observer.disconnect();
+    settling = null;
+  }
+
+  /** Shows the same step again with the page's error quoted, and the AI's explanation when it has come (task 24.11). */
+  function showStepError(step: GuidanceStep, element: Element, text: string): void {
+    const known = explanations.get(text);
+    const explained = typeof known === 'object' ? known : undefined;
+    highlight(step, element, { text, advice: explained?.answer ?? ERROR_ADVICE, ...(explained === undefined ? {} : { explained }) });
+  }
+
+  /** Asks the AI what the error means, through the question flow, and shows its answer under the quote. */
+  function explain(step: GuidanceStep, text: string): void {
+    explanations.set(text, 'asking');
+    help.askQuestion(explainErrorQuestion(text), []).then(
+      (outcome) => {
+        if (explanations.get(text) !== 'asking') return;   // the step moved on or Show_Me_Mode ended
+        explanations.set(text, 'none');
+        // Only an AI's answer explains the error. The simple rules have none for a question.
+        if (typeof outcome !== 'object' || outcome.task !== 'question' || outcome.answer.trim() === '') return;
+        if (outcome.answeredBy === undefined || outcome.answeredBy === 'local-fallback') return;
+        explanations.set(text, {
+          answer: outcome.answer,
+          answeredBy: outcome.answeredBy,
+          ...(outcome.cloudProblem === undefined ? {} : { cloudProblem: outcome.cloudProblem }),
+          ...(outcome.answerNote === undefined ? {} : { answerNote: outcome.answerNote }),
+        });
+        // Only while the bubble still shows this step with this error.
+        if (current !== null && !paused && current.step === step && current.errorText === text && bubble.state === current.state) {
+          showStepError(step, current.element, text);
+        }
+      },
+      () => undefined,
+    );
+  }
+
+  /** The step stays: its box shows a page error, so the step shows again with the quote and one next step. */
+  function stay(raw: string): void {
+    if (current === null || paused) return;
+    const { step, element } = current;
+    const text = shortError(raw);
+    if (explanations.get(text) === undefined && explainErrors?.() === true && text !== '') explain(step, text);
+    showStepError(step, element, text);
+  }
+
+  /**
+   * Step_Completion waits ERROR_SETTLE_MS after the User's change, focusout, or click, and
+   * watches the Page meanwhile, as many pages show an error a moment later. A page error for
+   * the Target_Element that is new during the wait, or still there after it, keeps the step.
+   * With none, the step completes and Show_Me_Mode moves on (task 24.11).
+   */
+  function settle(): void {
+    if (current === null) return;
+    cancelSettle();
+    const { element } = current;
+    const before = fieldError(doc, element);
+    const finish = (found: string | null): void => {
+      cancelSettle();
+      if (current?.element !== element) return;
+      if (found === null) advance();
+      else stay(found);
+    };
+    const observer = new MutationObserver(() => {
+      const found = fieldError(doc, element);
+      if (found !== null && found !== before) finish(found);
+    });
+    observer.observe(doc, { childList: true, subtree: true, characterData: true, attributes: true });
+    settling = { observer, timer: setTimeout(() => finish(fieldError(doc, element)), ERROR_SETTLE_MS) };
+  }
+
   function start(steps: GuidanceStep[]): void {
     const walk = stepCursor(steps, doc);
     const first = walk.next();
@@ -290,7 +432,10 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
     const options = { capture: true, signal: listeners.signal };
     for (const type of ['change', 'focusout', 'click']) {
       doc.addEventListener(type, (event) => {
-        if (completes(event)) advance();
+        if (!completes(event)) return;
+        // While the answer shows, the step is only marked as done. It is skipped when the User comes back.
+        if (paused) doneWhilePaused = true;
+        else settle();
       }, options);
     }
     view?.addEventListener('scroll', schedule, { ...options, passive: true });
@@ -347,10 +492,16 @@ export function startShowMe({ overlay, bubble, help, doc = document }: ShowMeOpt
       else advance();
     },
     bubbleChanged(state) {
-      if (cursor !== null && current !== null && state !== current.state) end();
+      if (cursor !== null && current !== null && state !== current.state) {
+        // While paused, a question, its waiting message, its answer, and its notices keep the steps (task 24.9).
+        const keeps = paused && state !== null && ['waiting', 'answer', 'notice', 'listening', 'heard'].includes(state.kind);
+        if (!keeps) end();
+      }
       if (pointed !== null && state !== pointed.state) stopPointing();
     },
     pointAt,
+    pause,
+    resume,
     get active() {
       return cursor !== null;
     },

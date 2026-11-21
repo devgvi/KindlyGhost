@@ -33,6 +33,15 @@ Before this task nothing saved the On_Device_Status, so the Ghost always saw "ca
 `unavailable` does not say why. Chrome's pages say only that the device or the options are not supported. The settings page therefore never names a disk or graphics cause. It shows Chrome's stated needs on a separate line.
 
 - The page calls `availability()` twice: with the English `expectedInputs` and `expectedOutputs`, and with no options. Both results show under "Details". If they differ, the one that is not `unavailable` wins, and `create()` and `prompt()` get the same options (`src/offscreen/model-run.ts`, `src/panel/ai.ts`).
-- Steps shown for `unavailable`: set `chrome://flags/#optimization-guide-on-device-model` to "Enabled BypassPerfRequirement"; set `chrome://flags/#prompt-api-for-gemini-nano` to "Enabled"; restart Chrome; open `chrome://components` and click "Check for update" on "Optimization Guide On Device Model"; click "Check again" on the settings page.
-- Chrome blocks links to `chrome://` pages from extensions, so each flag address has a "Copy" button.
+- Steps shown for `unavailable` (task 24.7), for a person who has never seen `chrome://flags`. They sit in a "Show me how" box (`<details>`) that opens when the status first becomes `unavailable`. It starts with "A flag is a hidden Chrome setting." Then nine numbered steps, one action each, with menu and button names in quotes:
+  1. Click "Copy it" next to the first address (`chrome://flags/#optimization-guide-on-device-model`).
+  2. Open a new tab in Chrome.
+  3. Click the address bar at the top, paste, and press Enter. The text says "Command V" on a Mac, "Control V" on Windows, and both when the computer is not known (`pasteWording()` in `src/panel/ai.ts`, which uses `onWindows()`).
+  4. A page of settings opens. The setting is at the top, with a menu on its right that says "Default".
+  5. Choose "Enabled BypassPerfRequirement" in that menu.
+  6. Do the same with the second address (`chrome://flags/#prompt-api-for-gemini-nano`), and choose "Enabled".
+  7. Click the blue "Relaunch" button at the bottom of the page.
+  8. Open a new tab, type `chrome://components` in the address bar (the clipboard still holds a flag address, so the text says type, not paste), press Enter, find "Optimization Guide On Device Model", and click "Check for update".
+  9. Come back to Kindly Ghost settings and click "Check again".
+- Chrome blocks links to `chrome://` pages from extensions, so each flag address has its own "Copy it" button and shows "Copied it." next to itself once copied. The text is in `src/panel/text.ts` (`UNAVAILABLE_STEPS`), and `tests/unit/on-device-unavailable.test.ts` checks the order, the paste words, the reading level, and the open state.
 - Sources: [Get started](https://developer.chrome.com/docs/ai/get-started), [Debug](https://developer.chrome.com/docs/ai/debug-gemini-nano), and [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) (none names a flag or the component; the debug page points to `chrome://on-device-internals`). The flag names and the "Enabled BypassPerfRequirement" option come from community guides ([example](https://dev.to/lovestaco/you-have-a-free-ai-model-sitting-in-chrome-right-now-43c3), [Chromium issue 381281314](https://issues.chromium.org/issues/381281314)). They may change without notice.

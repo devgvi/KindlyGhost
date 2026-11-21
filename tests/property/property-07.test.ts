@@ -195,6 +195,8 @@ it('Property 7: the Ghost_UI and the Watcher never act on the host Page', async 
         onNextStep: () => showMe?.next(),
         onShow: (state) => showMe?.bubbleChanged(state),
         onAnswerTarget: (target, state) => showMe?.pointAt(target, state),
+        onPauseSteps: () => showMe?.pause(),
+        onResumeSteps: () => showMe?.resume(),
       });
       showMe = startShowMe({ overlay, bubble, help });
       calls.length = 0;

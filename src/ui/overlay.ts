@@ -16,7 +16,8 @@
 import { setGhostHost } from '../shared/ghost-host.ts';
 import { shadowRootModeFor } from './build-mode.ts';
 import { createGhostSprite, type GhostState } from './ghost-sprite.ts';
-import { OVERLAY_CSS, textSizeCss } from './styles.ts';
+import { bubbleCapPx } from './bubble-cap.ts';
+import { OVERLAY_CSS, textSizeCss, uiFontPx } from './styles.ts';
 
 /**
  * The shadow root's mode. Release builds keep it closed, so Page scripts can't read into the
@@ -223,6 +224,14 @@ export function startOverlay({ textSize, isCurrent = () => true }: OverlayOption
     },
     { signal: listeners.signal },
   );
+  // The bubble's greatest height follows the window and the Text_Size (task 26.4). The custom
+  // property is set through the style object, which a Page's Content Security Policy allows.
+  let fontPx = uiFontPx(textSize);
+  const fitBubble = (): void => {
+    regions.bubble.style.setProperty('--kg-cap', `${bubbleCapPx({ width: window.innerWidth, height: window.innerHeight }, fontPx)}px`);
+  };
+  fitBubble();
+  window.addEventListener('resize', fitBubble, { signal: listeners.signal });
   motion.addEventListener(
     'change',
     () => {
@@ -392,6 +401,8 @@ export function startOverlay({ textSize, isCurrent = () => true }: OverlayOption
     },
     setTextSize(size) {
       sizeSheet.replaceSync(textSizeCss(size));
+      fontPx = uiFontPx(size);
+      fitBubble();
     },
     stop() {
       if (stopped) return;

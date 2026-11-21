@@ -1,0 +1,68 @@
+<!doctype html>
+<!--
+  A made-up sign-up page for a library newsletter, for the demo video (tools/record-demo.ts) and
+  by-hand tries in the dev browser. After a change to the email box, the page checks the address
+  as many sites do, and a moment later shows an error next to the box: the address is not
+  available. It never sends anything anywhere.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Join the newsletter - Riverside Library</title>
+    <style>
+      body { margin: 0; font: 19px/1.4 Verdana, Arial, sans-serif; color: #1b1b1b; background: #fbfaf7; }
+      .site-header { background: #2f4f3a; color: #fff; padding: 14px 32px; font-size: 24px; font-weight: bold; }
+      main { max-width: 600px; padding: 24px 32px 60px; }
+      h1 { font-size: 32px; margin: 8px 0 12px; }
+      .intro { margin: 0 0 28px; }
+      .form-group { margin-bottom: 26px; }
+      .form-group--problem { border-left: 5px solid #b3261e; padding-left: 15px; }
+      label { display: block; font-weight: bold; margin-bottom: 6px; }
+      input { font: inherit; width: 100%; max-width: 20em; box-sizing: border-box; padding: 6px; border: 2px solid #1b1b1b; }
+      .field-error { color: #b3261e; font-weight: bold; margin: 0 0 10px; }
+      .button { font: inherit; color: #fff; background: #2f4f3a; border: 0; padding: 9px 16px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <header class="site-header">Riverside Library</header>
+    <main>
+      <h1>Join our newsletter</h1>
+      <p class="intro">Get news about books, talks, and events at the library, once a month.</p>
+      <form id="signup-form" action="/email-signup.html" method="post" novalidate>
+        <div class="form-group" id="name-group">
+          <label for="name">Your first name (optional)</label>
+          <input id="name" name="name" type="text" autocomplete="given-name">
+        </div>
+        <div class="form-group" id="email-group">
+          <label for="email">Email address</label>
+          <input id="email" name="email" type="email" autocomplete="email" required>
+        </div>
+        <button type="submit" class="button" id="join">Join</button>
+      </form>
+    </main>
+    <script>
+      const email = document.getElementById('email');
+      const group = document.getElementById('email-group');
+      /** Shows the error after a short check, as a site that looks the address up would. */
+      email.addEventListener('change', () => {
+        document.getElementById('email-error')?.remove();
+        group.classList.remove('form-group--problem');
+        email.removeAttribute('aria-invalid');
+        email.removeAttribute('aria-describedby');
+        if (email.value.trim() === '') return;
+        setTimeout(() => {
+          const error = document.createElement('p');
+          error.id = 'email-error';
+          error.className = 'field-error';
+          error.textContent = 'This email address is not available.';
+          email.before(error);
+          group.classList.add('form-group--problem');
+          email.setAttribute('aria-invalid', 'true');
+          email.setAttribute('aria-describedby', error.id);
+        }, 600);
+      });
+      document.getElementById('signup-form').addEventListener('submit', (event) => event.preventDefault());
+    </script>
+  </body>
+</html>

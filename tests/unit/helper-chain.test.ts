@@ -4,7 +4,7 @@
 // Criteria: 6.4, 7.8, 7.11, 7.14, 7.15.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { helpDeadline, providerChain, runChain } from '../../src/helper/chain.ts';
-import { OFFSCREEN_PATH, statusFromAvailability } from '../../src/helper/on-device.ts';
+import { noteOffscreenReady, OFFSCREEN_PATH, statusFromAvailability } from '../../src/helper/on-device.ts';
 import { ANSWER_SCHEMAS } from '../../src/helper/provider.ts';
 import { answerModelRun, resetBaseSession } from '../../src/offscreen/model-run.ts';
 import { FALLBACK_RESERVE_MS, HELP_TIMEOUT_MS } from '../../src/shared/constants.ts';
@@ -32,6 +32,7 @@ beforeEach(() => {
   let open = false;
   createDocument = vi.fn(async () => {
     open = true;
+    noteOffscreenReady();
   });
   vi.stubGlobal('chrome', {
     runtime: { id: 'kindly-ghost', sendMessage: (message: ModelRunMessage) => answerModelRun(message) },

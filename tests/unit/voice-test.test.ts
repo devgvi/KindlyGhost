@@ -188,17 +188,17 @@ describe('why the natural voice failed', () => {
     expect(lastProblemText(null)).toBe(LAST_PROBLEM_NONE);
   });
 
-  it('shows the button only with Gemini and a key, and the last problem under it', async () => {
+  it('enables the button only with Gemini and a key, and shows the last problem under it', async () => {
     const fake = installChromeFake();
     await fake.storage.session.set({ lastVoiceProblem: { step: 'playback', detail: 'NotAllowedError: No click.', at: Date.now() } });
     const trace: VoiceTrace = { request: { ok: true, status: 200, ms: 2400, model: SPEECH_MODEL_ID, voice: SPEECH_VOICE_NAME, bytes: 2048 } };
     vi.spyOn(fake.runtime, 'sendMessage').mockResolvedValue({ ...trace, failed: { step: 'offscreen', detail: 'Error: Gone.' } });
     const part = voiceTestPart(document, DEFAULT_SETTINGS);
     document.body.append(part);
-    const controls = part.firstElementChild as HTMLElement;
-    expect(controls.hidden).toBe(true);
+    const button = [...part.querySelectorAll('button')].find((node) => node.textContent === TRY_VOICE_LABEL) as HTMLButtonElement;
+    expect(button.getAttribute('aria-disabled')).toBe('true');
     await fake.storage.local.set({ settings: CLOUD });
-    expect(controls.hidden).toBe(false);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
     await vi.waitFor(() => expect(document.getElementById('last-voice-problem')?.textContent).toMatch(/step 3, the sound: NotAllowedError: No click\./));
     expect(part.querySelector('[role="status"]')).not.toBeNull();
     [...part.querySelectorAll('button')].find((node) => node.textContent === TRY_VOICE_LABEL)?.click();
@@ -232,7 +232,7 @@ describe('the text and the sound', () => {
       link,
       help: helpRequester({ send: () => new Promise(() => undefined), pageKey: () => 'k' }),
       pageKey: () => 'k',
-      speaker: createNaturalSpeaker({ local: voice, useCloud: () => true, remote }),
+      speaker: createNaturalSpeaker({ local: voice, useCloud: () => true, localFallback: () => true, remote }),
       settings: { voiceOutput: true, summonShortcut: '' },
     });
     bubble.show({ kind: 'answer', text: 'Press "Next".', answeredBy: 'cloud' });

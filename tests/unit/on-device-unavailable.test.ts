@@ -6,9 +6,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LANGUAGE_OPTIONS, chooseReading } from '../../src/helper/prompt-api.ts';
 import { answerModelRun, resetBaseSession } from '../../src/offscreen/model-run.ts';
+import { pasteWording, unavailableSteps } from '../../src/panel/ai.ts';
 import { FLAG_ADDRESSES } from '../../src/panel/diagnosis.ts';
 import { startPanel } from '../../src/panel/panel.ts';
-import { CHECK_AGAIN_LABEL, COPIED_MESSAGE, DIAGNOSIS_STEPS, STATED_NEEDS, UNAVAILABLE_STEPS } from '../../src/panel/text.ts';
+import { CHECK_AGAIN_LABEL, COPIED_MESSAGE, DIAGNOSIS_STEPS, FLAG_EXPLAINER, PASTE_KEYS, STATED_NEEDS, UNAVAILABLE_SUMMARY } from '../../src/panel/text.ts';
+import { checkPlainLanguage, splitSentences } from '../../src/shared/plain-language.ts';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import { installChromeFake, type ChromeFake } from '../support/chrome-fake.ts';
 
@@ -32,7 +34,7 @@ const open = async (): Promise<void> => {
   await startPanel(document);
   await vi.waitFor(() => expect(document.getElementById('on-device-diagnosis-step')?.textContent).not.toBe(''));
 };
-const details = (): string => document.querySelector('#on-device-diagnosis details')?.textContent ?? '';
+const details = (): string => document.querySelector('#on-device-details')?.textContent ?? '';
 const button = (name: string): HTMLButtonElement =>
   [...document.querySelectorAll<HTMLButtonElement>('#on-device-diagnosis button')].find((node) => node.textContent === name) as HTMLButtonElement;
 
@@ -71,9 +73,9 @@ it('gives the numbered steps for unavailable, and shows the hardware list apart 
   expect(document.getElementById('on-device-diagnosis-step')?.textContent).toBe(DIAGNOSIS_STEPS.unavailable);
   expect(DIAGNOSIS_STEPS.unavailable).toContain('That may not be true for your computer');
   const steps = [...document.querySelectorAll('#on-device-unavailable-steps li')].map((node) => node.firstChild?.textContent);
-  expect(steps).toEqual([...UNAVAILABLE_STEPS]);
-  expect(steps[0]).toContain('"Enabled BypassPerfRequirement"');
-  expect(steps[3]).toContain('"Optimization Guide On Device Model"');
+  expect(steps).toEqual(unavailableSteps({ userAgent: CHROME_141 }));
+  expect(steps[4]).toContain('"Enabled BypassPerfRequirement"');
+  expect(steps[7]).toContain('"Optimization Guide On Device Model"');
   const needs = document.getElementById('on-device-stated-needs') as HTMLElement;
   expect(needs.textContent).toContain(STATED_NEEDS);
   expect(needs.hidden).toBe(false);
@@ -89,11 +91,75 @@ it('copies each flag address with its button and says "Copied it."', async () =>
   await open();
   const copies = [...document.querySelectorAll<HTMLButtonElement>('#on-device-unavailable-steps button')];
   expect(copies).toHaveLength(2);
+  const status = (n: number): string | null | undefined => document.getElementById(`on-device-copy-status-${n}`)?.textContent;
   copies[1]?.click();
-  await vi.waitFor(() => expect(document.getElementById('on-device-copy-status')?.textContent).toBe(COPIED_MESSAGE));
+  await vi.waitFor(() => expect(status(2)).toBe(COPIED_MESSAGE));
+  expect(status(1)).toBe('');
   expect(writeText).toHaveBeenCalledWith(FLAG_ADDRESSES[1]);
   copies[0]?.click();
-  await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith(FLAG_ADDRESSES[0]));
+  await vi.waitFor(() => expect(status(1)).toBe(COPIED_MESSAGE));
+  expect(writeText).toHaveBeenLastCalledWith(FLAG_ADDRESSES[0]);
+});
+
+const WINDOWS = { userAgentData: { platform: 'Windows' }, platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' };
+const MAC = { userAgentData: { platform: 'macOS' }, platform: 'MacIntel', userAgent: CHROME_141 };
+
+it('says what a flag is, then gives the steps in the asked order', () => {
+  expect(FLAG_EXPLAINER).toBe('A flag is a hidden Chrome setting.');
+  const steps = unavailableSteps(MAC);
+  expect(steps).toHaveLength(9);
+  const order = ['"Copy it"', 'new tab', 'address bar', '"Default"', '"Enabled BypassPerfRequirement"', 'second address', '"Relaunch"', 'chrome://components', '"Check again"'];
+  order.forEach((word, index) => expect(steps[index]).toContain(word));
+  expect(steps[5]).toContain('"Enabled"');
+  expect(steps[7]).toContain('"Check for update"');
+});
+
+it('says Command V on a Mac, Control V on Windows, and both when unsure', () => {
+  expect(unavailableSteps(MAC)[2]).toContain('Paste with Command V,');
+  expect(unavailableSteps(WINDOWS)[2]).toContain('Paste with Control V,');
+  expect(pasteWording({ platform: 'Win32' })).toBe(PASTE_KEYS.windows);
+  expect(pasteWording({ userAgent: 'Mozilla/5.0 (Macintosh)' })).toBe(PASTE_KEYS.mac);
+  for (const unsure of [{}, { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' }]) {
+    const step = unavailableSteps(unsure)[2];
+    expect(step).toContain('Command V on a Mac or Control V on Windows');
+  }
+});
+
+it('writes every step, on every computer, at grade 7 or lower, one sentence at a time', () => {
+  for (const nav of [MAC, WINDOWS, {}]) {
+    for (const step of [FLAG_EXPLAINER, ...unavailableSteps(nav)]) {
+      expect(step).not.toContain('<paste>');
+      expect(checkPlainLanguage(step).ok, step).toBe(true);
+      for (const sentence of splitSentences(step)) expect(checkPlainLanguage(sentence).ok, sentence).toBe(true);
+    }
+  }
+});
+
+it('shows the steps in a "Show me how" box that is open for unavailable only', async () => {
+  const availability = answering('unavailable', 'unavailable');
+  vi.stubGlobal('LanguageModel', { availability, create: vi.fn() });
+  await open();
+  const how = document.getElementById('on-device-unavailable-how') as HTMLDetailsElement;
+  expect(how.querySelector('summary')?.textContent).toBe(UNAVAILABLE_SUMMARY);
+  expect(how.open).toBe(true);
+  expect(how.hidden).toBe(false);
+  expect(how.textContent).toContain(FLAG_EXPLAINER);
+  // The first address sits in step 1 and the second in step 6.
+  const items = [...how.querySelectorAll('li')];
+  expect(items[0]?.querySelector('code')?.textContent).toBe(FLAG_ADDRESSES[0]);
+  expect(items[5]?.querySelector('code')?.textContent).toBe(FLAG_ADDRESSES[1]);
+  // A later check leaves the box as the User set it.
+  how.open = false;
+  const before = availability.mock.calls.length;
+  button(CHECK_AGAIN_LABEL).click();
+  await vi.waitFor(() => expect(availability.mock.calls.length).toBe(before + 2));
+  expect(how.open).toBe(false);
+});
+
+it('hides the "Show me how" box when the AI is not unavailable', async () => {
+  vi.stubGlobal('LanguageModel', { availability: answering('downloadable', 'downloadable'), create: vi.fn() });
+  await open();
+  expect((document.getElementById('on-device-unavailable-how') as HTMLDetailsElement).hidden).toBe(true);
 });
 
 it('shows the error from a throwing availability() and checks again on request', async () => {

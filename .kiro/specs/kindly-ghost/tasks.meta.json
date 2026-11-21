@@ -2250,6 +2250,26 @@
         "executionId": "2dd3f6ae-3515-4037-b964-7153eb2ba19a",
         "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
         "timestamp": 1795102834419
+      },
+      {
+        "executionId": "ed27e977-dcd6-43d2-b7ad-0c2e14908512",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795103999097
+      },
+      {
+        "executionId": "5f104993-e1ab-4f12-b5a5-7eacdf783d7f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795165914418
+      },
+      {
+        "executionId": "77641f09-3c15-4f97-ac08-2c00d734184b",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795166605384
+      },
+      {
+        "executionId": "8a14ac6d-9ac4-4d8d-8677-3c7e41302f5d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795168255022
       }
     ],
     "24.4 Make the Gemini voice play after the keyboard shortcut, with a button that shows why it fails": [
@@ -2284,6 +2304,207 @@
         "executionId": "2dd3f6ae-3515-4037-b964-7153eb2ba19a",
         "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
         "timestamp": 1795102834254
+      }
+    ],
+    "24.6 Use Gemini's voice for everything when Gemini is chosen, and never fall back to the robotic voice unless asked": [
+      {
+        "executionId": "ed27e977-dcd6-43d2-b7ad-0c2e14908512",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795103381049
+      },
+      {
+        "executionId": "ed27e977-dcd6-43d2-b7ad-0c2e14908512",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795103384691
+      },
+      {
+        "executionId": "ed27e977-dcd6-43d2-b7ad-0c2e14908512",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795103793691
+      }
+    ],
+    "24.7 Explain the Chrome flag steps in plain words": [
+      {
+        "executionId": "ed27e977-dcd6-43d2-b7ad-0c2e14908512",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795103381127
+      },
+      {
+        "executionId": "ed27e977-dcd6-43d2-b7ad-0c2e14908512",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795103794381
+      },
+      {
+        "executionId": "ed27e977-dcd6-43d2-b7ad-0c2e14908512",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795103998954
+      }
+    ],
+    "24.8 Make the sound page answer the service worker, and always show \"Try the voice\"": [
+      {
+        "executionId": "5f104993-e1ab-4f12-b5a5-7eacdf783d7f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795165537928
+      },
+      {
+        "executionId": "5f104993-e1ab-4f12-b5a5-7eacdf783d7f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795165543001
+      },
+      {
+        "executionId": "5f104993-e1ab-4f12-b5a5-7eacdf783d7f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795165914300
+      }
+    ],
+    "24.9 Let the User ask a question during the steps, and go back to the steps": [
+      {
+        "executionId": "77641f09-3c15-4f97-ac08-2c00d734184b",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795166345374
+      },
+      {
+        "executionId": "77641f09-3c15-4f97-ac08-2c00d734184b",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795166350384
+      },
+      {
+        "executionId": "77641f09-3c15-4f97-ac08-2c00d734184b",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795166605312
+      }
+    ],
+    "24.10 Show both kinds of help on every bubble, with clear labels": [
+      {
+        "executionId": "8a14ac6d-9ac4-4d8d-8677-3c7e41302f5d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795167277074
+      },
+      {
+        "executionId": "8a14ac6d-9ac4-4d8d-8677-3c7e41302f5d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795167282185
+      },
+      {
+        "executionId": "8a14ac6d-9ac4-4d8d-8677-3c7e41302f5d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795167645123
+      }
+    ],
+    "24.11 Don't move on when the page shows an error for the step's box": [
+      {
+        "executionId": "8a14ac6d-9ac4-4d8d-8677-3c7e41302f5d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795167277222
+      },
+      {
+        "executionId": "8a14ac6d-9ac4-4d8d-8677-3c7e41302f5d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795167645685
+      },
+      {
+        "executionId": "8a14ac6d-9ac4-4d8d-8677-3c7e41302f5d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795168254903
+      }
+    ],
+    "25.1 Record the feature tour with Playwright and ffmpeg": [
+      {
+        "executionId": "be38abc6-8da0-4083-a0dc-66d172379dba",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795257595723
+      },
+      {
+        "executionId": "be38abc6-8da0-4083-a0dc-66d172379dba",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795257600229
+      },
+      {
+        "executionId": "be38abc6-8da0-4083-a0dc-66d172379dba",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795276243572
+      }
+    ],
+    "25. Record a video of every feature": [
+      {
+        "executionId": "be38abc6-8da0-4083-a0dc-66d172379dba",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795276243644
+      }
+    ],
+    "26.1 Keep the step text visible in the bubble": [
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795276776192
+      },
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795276779718
+      },
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795277355438
+      }
+    ],
+    "26.2 Rework the video scenes: under 3 minutes, clear captions, a real-brand page that makes sense": [
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795276776248
+      },
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795277355500
+      },
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795278519869
+      }
+    ],
+    "26.3 Record with live Gemini and a narration in Gemini's voice": [
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795276776285
+      },
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795279996638
+      },
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795284134530
+      }
+    ],
+    "26.4 Let the bubble grow before it scrolls, and make the recording's stand-in answer summaries and steps": [
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795278548106
+      },
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795278548709
+      },
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795279996573
+      }
+    ],
+    "26. Fix the bubble layout and finish the demo video": [
+      {
+        "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795284134587
       }
     ]
   }

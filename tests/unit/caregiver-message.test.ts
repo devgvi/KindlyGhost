@@ -134,7 +134,7 @@ it('copies with execCommand on a hidden textarea when the clipboard API fails (9
   Reflect.deleteProperty(document, 'execCommand');
 });
 
-it('shows the Ask_Someone_Button in Summon bubbles only (9.1)', () => {
+it('shows the Ask_Someone_Button in Summon bubbles, and not on the offer (9.1)', () => {
   bubble.showOffer();
   const labels = (): string[] => [...regions.content.querySelectorAll('button')].map((node) => node.textContent ?? '');
   expect(labels()).not.toContain(BUTTON_LABELS.askSomeone);

@@ -258,6 +258,16 @@ export interface SpeakMessage {
 export type SpeakReply =
   | { ok: true }
   | { ok: false; problem: 'off' | 'muted' | 'failed' };
+/**
+ * Content script to service worker (task 24.6): get the speech for a fixed sentence ready (the
+ * offer) while it is shown, so it plays at once when it is read. The service worker fetches the
+ * audio and keeps it in memory. It plays nothing, and it ignores any text that is not one of
+ * the fixed sentences. There is no reply that matters.
+ */
+export interface WarmVoiceMessage {
+  type: 'warm-voice';
+  text: string;
+}
 /** Content script to service worker: stop the natural voice for this tab now (a new text, a close, or a stop). */
 export interface StopSpeechMessage {
   type: 'stop-speech';
@@ -282,6 +292,8 @@ export type VoiceStep = 'request' | 'offscreen' | 'playback' | 'wait';
 export interface VoiceProblem {
   step: VoiceStep;
   detail: string;                                // the HTTP status, the error name and message, or '' for a wait; never the key
+  /** Chrome's own error text for a message that got no answer, or a note that the reply was undefined (task 24.8). */
+  chrome?: string;
   at: number;                                    // Date.now()
 }
 /**
@@ -293,7 +305,7 @@ export interface VoiceTrace {
   offscreen?: { ok: boolean; created: boolean; reasons: string[]; error?: string };
   playback?: { ok: boolean } & PlayDetail;
   /** The first step that failed, or nothing when the voice works. */
-  failed?: { step: Exclude<VoiceStep, 'wait'>; detail: string };
+  failed?: { step: Exclude<VoiceStep, 'wait'>; detail: string; chrome?: string };
   /** A newer reading or a stop ended this one before it played. That is no failure. */
   stopped?: true;
 }
@@ -352,6 +364,14 @@ export interface AudioEventMessage {
   tabId: number;
 }
 /**
+ * Offscreen document to service worker (task 24.8): its message listener is registered, so
+ * messages sent to it from now on get an answer. The service worker waits for it, for up to 2
+ * seconds, after it opens the document.
+ */
+export interface OffscreenReadyMessage {
+  type: 'offscreen-ready';
+}
+/**
  * Service worker to offscreen document: record one voice question (task 23.2). Only the service
  * worker may send it. The reply comes when the recording ends.
  */
@@ -397,6 +417,7 @@ export type ContentToWorkerMessage =
   | VoiceStopMessage
   | SpeakMessage
   | StopSpeechMessage
+  | WarmVoiceMessage
   | VoiceProblemMessage;
 
 export type WorkerToContentMessage =
@@ -409,7 +430,7 @@ export type WorkerToContentMessage =
 
 export type WorkerToOffscreenMessage = ModelRunMessage | ModelStatusMessage | RecordStartMessage | RecordStopMessage | PlayAudioMessage | StopAudioMessage;
 
-export type OffscreenToWorkerMessage = AudioEventMessage;
+export type OffscreenToWorkerMessage = AudioEventMessage | OffscreenReadyMessage;
 
 export type PanelToWorkerMessage = TestHelperMessage | TestVoiceMessage;
 
@@ -437,12 +458,14 @@ export interface ReplyMap {
   'voice-stop': void;
   speak: SpeakReply;
   'stop-speech': void;
+  'warm-voice': void;
   'voice-problem': void;
   'test-voice': VoiceTrace;
   'speech-ended': void;
   'play-audio': PlayAudioReply;
   'stop-audio': void;
   'audio-event': void;
+  'offscreen-ready': void;
   'record-start': RecordReply;
   'record-stop': void;
 }

@@ -7,7 +7,7 @@
 // Criteria: 12.1, 12.2, 12.4, 12.5.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { answerAudioEvent, answerSpeak, resetSpeech, stopSpeechForTab, type SpeakDeps } from '../../src/background/voice.ts';
-import { ensureOffscreen } from '../../src/helper/on-device.ts';
+import { ensureOffscreen, noteOffscreenReady } from '../../src/helper/on-device.ts';
 import { playAudio, resetAudio, stopAudio, type ContextLike } from '../../src/offscreen/audio.ts';
 import { buildSpeechRequest } from '../../src/helper/cloud-request.ts';
 import { makeCloudSpeech } from '../../src/helper/cloud-run.ts';
@@ -221,7 +221,7 @@ describe('playing in the offscreen document', () => {
 
     const local = fakeLocal();
     const remote = fakeRemote();
-    createNaturalSpeaker({ local, useCloud: () => true, remote })?.speak('An answer.', true);
+    createNaturalSpeaker({ local, useCloud: () => true, remote })?.speak('An answer.');
     remote.answers[0]?.({ ok: false, problem: 'muted' });
     await settle();
     expect(local.calls).toEqual(['stop', 'stop']);              // stopped, and never spoke
@@ -241,7 +241,7 @@ describe('playing in the offscreen document', () => {
 
 describe('who may send the audio messages', () => {
   const stubChrome = (): void => {
-    vi.stubGlobal('chrome', { runtime: { id: 'kindly', getURL: (path: string) => `chrome-extension://kindly/${path}`, getManifest: () => ({ background: { service_worker: 'background.js' } }), onMessage: { addListener: vi.fn() } } });
+    vi.stubGlobal('chrome', { runtime: { id: 'kindly', getURL: (path: string) => `chrome-extension://kindly/${path}`, getManifest: () => ({ background: { service_worker: 'background.js' } }), onMessage: { addListener: vi.fn() }, sendMessage: vi.fn(async () => undefined) } });
   };
   const END: AudioEventMessage = { type: 'audio-event', event: 'ended', speechId: 'speech-1', tabId: 7 };
 
@@ -263,7 +263,7 @@ describe('who may send the audio messages', () => {
     const play = { type: 'play-audio', audio: 'AAAA', sampleRate: 24_000, speechId: 'speech-1', tabId: 7, timeoutMs: 10 };
     const respond = vi.fn();
     expect(listener(play, { id: 'kindly', url: 'https://example.com/', tab: { id: 7 } }, respond)).toBe(false);
-    expect(listener(play, { id: 'kindly', url: 'chrome-extension://kindly/panel/index.html' }, respond)).toBe(false);
+    expect(listener(play, { id: 'other', url: 'chrome-extension://kindly/background.js' }, respond)).toBe(false);
     expect(listener({ type: 'stop-audio', tabId: 7 }, { id: 'kindly', url: 'https://example.com/', tab: { id: 7 } }, respond)).toBe(false);
     expect(respond).not.toHaveBeenCalled();
     // The service worker is let through (no AudioContext here, so the play ends in an error reply).
@@ -278,6 +278,7 @@ describe('opening the offscreen document', () => {
     let open = false;
     const createDocument = vi.fn(async () => {
       open = true;
+      noteOffscreenReady();
     });
     const closeDocument = vi.fn(async () => {
       open = false;
@@ -308,7 +309,7 @@ describe('one reading for each text', () => {
     const speaker = createNaturalSpeaker({ local, useCloud: () => true, remote });
     const shownSpeaking: boolean[] = [];
     speaker?.onSpeakingChange((speaking) => shownSpeaking.push(speaking));
-    speaker?.speak('Press "Next".', true);
+    speaker?.speak('Press "Next".');
     vi.advanceTimersByTime(NATURAL_VOICE_WAIT_MS - 1);
     remote.answers[0]?.(STARTED);
     await vi.advanceTimersByTimeAsync(NATURAL_VOICE_WAIT_MS * 3);   // the timeout no longer applies once the sound started
@@ -325,7 +326,7 @@ describe('one reading for each text', () => {
     for (const problem of ['failed', 'off'] as const) {
       const local = fakeLocal();
       const remote = fakeRemote();
-      createNaturalSpeaker({ local, useCloud: () => true, remote })?.speak('Press "Next".', true);
+      createNaturalSpeaker({ local, useCloud: () => true, localFallback: () => true, remote })?.speak('Press "Next".');
       remote.answers[0]?.({ ok: false, problem });
       await settle();
       expect(local.calls).toEqual(['stop', 'speak:Press "Next".']);
@@ -334,8 +335,8 @@ describe('one reading for each text', () => {
     vi.useFakeTimers();
     const local = fakeLocal();
     const remote = fakeRemote();
-    const speaker = createNaturalSpeaker({ local, useCloud: () => true, remote });
-    speaker?.speak('Press "Pay".', true);
+    const speaker = createNaturalSpeaker({ local, useCloud: () => true, localFallback: () => true, remote });
+    speaker?.speak('Press "Pay".');
     vi.advanceTimersByTime(NATURAL_VOICE_WAIT_MS - 1);
     expect(local.calls).toEqual(['stop']);
     await vi.advanceTimersByTimeAsync(1);
@@ -358,7 +359,7 @@ describe('one reading for each text', () => {
       await settle();
     };
     const stops: (() => void)[] = [
-      () => bubble.show({ kind: 'notice', text: 'I have no more steps.', tryAgain: false }),
+      () => bubble.show({ kind: 'waiting' }),                 // a text that is not read stops the one before
       () => bubble.show(null),
       () => window.dispatchEvent(new Event('pagehide')),
       () => bubble.updateSettings({ voiceOutput: false, summonShortcut: '' }),

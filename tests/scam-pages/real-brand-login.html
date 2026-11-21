@@ -1,0 +1,36 @@
+<!doctype html>
+<!--
+  A neutral, made-up sign-in page for a payment brand, for the demo video only (npm run record:demo,
+  task 26.2). It carries no urgency or scam wording. The recorder serves it under www.paypal.com
+  to show that the Ghost stays quiet on a real address. It is not the real PayPal page, and the
+  form posts nowhere real: its action is this same page.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Log in to PayPal</title>
+    <style>
+      body { margin: 0; font: 16px/1.4 Helvetica, Arial, sans-serif; color: #2c2e2f; background: #f5f7fa; }
+      main { max-width: 380px; margin: 48px auto; background: #fff; padding: 32px; border-radius: 8px; }
+      .logo { font-size: 28px; font-weight: bold; color: #003087; margin-bottom: 8px; }
+      h1 { font-size: 22px; margin: 0 0 8px; }
+      label { display: block; margin: 12px 0 4px; }
+      input { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #9da3a6; border-radius: 4px; }
+      button { font: inherit; font-weight: bold; width: 100%; margin-top: 20px; padding: 12px; color: #fff; background: #0070ba; border: 0; border-radius: 24px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="logo">PayPal</div>
+      <h1>Log in to PayPal</h1>
+      <form action="/real-brand-login.html" method="post">
+        <label for="email">Email or mobile number</label>
+        <input id="email" name="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button type="submit">Log In</button>
+      </form>
+    </main>
+  </body>
+</html>

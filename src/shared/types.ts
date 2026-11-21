@@ -180,6 +180,7 @@ export interface Settings {                      // [local] every field, under t
   hesitationMs: number;
   abandonMs: number;
   voiceOutput: boolean;
+  localVoiceFallback: boolean;                   // when Gemini's voice can't play, read with the computer's voice; off means silence (task 24.6)
   textSize: number;
   quietMode: boolean;
   modelLocation: ModelLocation;

@@ -6,7 +6,7 @@
 //
 // The host's text size is the only size in px. Every other size is in em, so all Ghost_UI text
 // follows Text_Size and not the Page's root font size, as rem would.
-import { BASE_FONT_PX, BUBBLE_FONT, MAX_COVER_FRACTION } from '../shared/constants.ts';
+import { BASE_FONT_PX, BUBBLE_FONT } from '../shared/constants.ts';
 import { DEFAULT_SETTINGS, SETTING_RULES } from '../shared/settings.ts';
 
 /**
@@ -93,35 +93,97 @@ export const OVERLAY_CSS = `
   height: 100%;
 }
 
-/* Opaque, with no glow, shadow, or blur, and it scrolls inside instead of cutting text off.
-   Its height leaves room for the 4em Ghost within MAX_COVER_FRACTION of the viewport height, and
-   neither is wider than the viewport, so together they cover at most that much of its area (8.12). */
+/* Opaque, with no glow, shadow, or blur. It grows with its text and scrolls inside only above its
+   cap, --kg-cap, which overlay.ts sets in px from the cover limit (bubble-cap.ts): the bubble and the
+   4em Ghost together cover at most MAX_COVER_FRACTION of the viewport (8.12). Until the script sets
+   it, the cap is the room above the Ghost, within 90% of the viewport height.
+   The bubble is a column: the warning cards, then the content region, which has a main part (the
+   text) and a lower part (the question group and the buttons). Above the cap, the lower part
+   scrolls first, then the main part from its top (task 26.4). Every scroll area shows its
+   scrollbar all the time, so the User sees that there is more. */
 .bubble {
+  --kg-cap: min(calc(100vh - 6.5em), 90vh);
   position: absolute;
   right: 1em;
   bottom: 5.5em;
   box-sizing: border-box;
-  max-width: min(22em, calc(100% - 2em));
-  max-height: min(calc(100% - 6.5em), calc(${MAX_COVER_FRACTION * 100}% - 4em));
+  display: flex;
+  flex-direction: column;
+  max-width: min(27em, calc(100% - 2em));
+  max-height: var(--kg-cap);
   overflow: auto;
-  padding: 0.75em 1em;
+  padding: 0.6em 1em;
   border: 0.1em solid ${UI_COLORS.border};
   border-radius: 0.75em;
   background: ${UI_COLORS.background};
   color: ${UI_COLORS.text};
   pointer-events: auto;
 }
+.bubble > * {
+  flex: 0 0 auto;
+}
+.bubble > .content {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+/* With a warning card shown, the whole bubble scrolls, so no card is ever squeezed. */
+.bubble:has(.card) {
+  scrollbar-gutter: stable;
+}
+.bubble:has(.card) > .content {
+  flex-shrink: 0;
+}
+/* Classic scrollbars that stay in view, not the thin ones that fade. The thumb has 3:1 contrast
+   against its track (WCAG 1.4.11). */
+.bubble::-webkit-scrollbar, .main::-webkit-scrollbar, .lower::-webkit-scrollbar {
+  width: 0.8em;
+  background: #e6e8f2;
+}
+.bubble::-webkit-scrollbar-thumb, .main::-webkit-scrollbar-thumb, .lower::-webkit-scrollbar-thumb {
+  border: 0.15em solid #e6e8f2;
+  border-radius: 0.4em;
+  background: ${UI_COLORS.border};
+}
+/* The main part takes the room its text needs. Only when the lower part would have no room does it
+   scroll by itself, from its top: it keeps at least 60% of the room inside the cap, and more when
+   the lower part's usual 7em is left over. The padding and the negative margin leave room for the focus outline. */
+.main {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  max-height: max(calc((var(--kg-cap) - 1.4em) * 0.6), calc(var(--kg-cap) - 8.4em));
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  margin: -0.35em -0.35em 0;
+  padding: 0.35em 0.35em 0.1em;
+}
+.lower {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  margin: 0 -0.35em -0.35em;
+  padding: 0.35em;
+}
+.main p, .lower p {
+  margin: 0 0 0.35em;
+}
+.main p:last-child, .lower p:last-child {
+  margin-bottom: 0;
+}
 
 /* One card per Scam_Warning, above the content region, in the same calm colors. No flashing,
    shaking, or red alarm styles (8.11). A thicker border sets each card apart. */
 .card {
-  margin: 0 0 0.75em;
-  padding: 0.5em 0.75em;
+  margin: 0 0 0.5em;
+  padding: 0.3em 0.6em;
   border: 0.15em solid ${UI_COLORS.border};
   border-radius: 0.5em;
 }
 .card > p {
-  margin: 0 0 0.5em;
+  margin: 0 0 0.3em;
 }
 /* The small, calm line that names the helper that answered (21.3). Its color keeps well over
    4.5:1 contrast on the background. */
@@ -143,32 +205,52 @@ button, input, select, textarea {
   color: inherit;
 }
 
-/* The "Ask me" box (task 23.1): its label above a full-width text box with a 3:1 border, and a
-   target at least 24 px high, then the Send button. */
+/* The "Ask the Ghost" box (task 23.1): its label, then one row with the text box, which takes the
+   free width, the Send button, and the microphone. Every target is at least 24 px high. The row of
+   buttons under it wraps, so Ask someone I trust and the step buttons share a row where they fit. */
 .ask {
-  margin: 0.5em 0;
+  margin: 0 0 0.15em;
 }
 .ask > label {
   display: block;
 }
-.ask input {
-  display: block;
+.ask-row, .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25em 0.5em;
+}
+.ask-row {
+  margin-top: 0.15em;
+}
+.ask-row input {
+  flex: 1 1 6em;
   box-sizing: border-box;
-  width: 100%;
+  min-width: 0;
   min-height: 1.8em;
-  margin: 0.25em 0;
+  margin: 0;
   padding: 0.2em 0.4em;
   border: 0.1em solid ${UI_COLORS.border};
   border-radius: 0.3em;
   background: ${UI_COLORS.background};
 }
+.ask + .actions {
+  margin-top: 0.15em;
+}
+.main + .lower > .actions:first-child {
+  margin-top: 0;
+}
+button {
+  min-width: 1.5em;
+  min-height: 1.5em;
+}
 
-/* The Message_Preview's send links: the bubble's text color, underlined, each on its own line
-   with a target at least 24 px high (9.3, 9.4). */
+/* The Message_Preview's send links: the bubble's text color, underlined, in the row of Copy and
+   wrapping to their own lines when they must, each with a target at least 24 px high (9.3, 9.4). */
 a {
   display: block;
   min-height: 1.5em;
-  margin: 0.25em 0;
+  margin: 0;
   color: inherit;
   text-decoration: underline;
   overflow-wrap: anywhere;

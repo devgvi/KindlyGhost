@@ -11,7 +11,7 @@ import type { ContentToWorkerMessage } from './shared/messages.ts';
 import { OUTLINE_MAX_CHARS, OUTLINE_MAX_CHARS_CLOUD } from './shared/constants.ts';
 import { pageKeyOf } from './shared/page-key.ts';
 import { isTrustedHost, readSettings } from './shared/settings.ts';
-import { startBubble, type BubbleSettings, type SpeechBubble } from './ui/bubble.ts';
+import { spokenText, startBubble, type BubbleSettings, type SpeechBubble } from './ui/bubble.ts';
 import { startOverlay, type Overlay } from './ui/overlay.ts';
 import { startShowMe, type ShowMe } from './ui/show-me.ts';
 import { createNaturalSpeaker, type RemoteVoice } from './ui/natural-speaker.ts';
@@ -32,6 +32,9 @@ let trustedSites: readonly string[] = [];
 
 /** Whether Gemini is chosen (Model_Location in TabSettings), which gives help requests the larger outline cap (task 23.5). */
 let cloudChosen = false;
+
+/** Whether the Caregiver allows the computer's voice when Gemini's voice can't play (task 24.6). Off means silence. */
+let localFallback = false;
 
 /** The outline cap for the next help request. The service worker trims it again for the on-device AI. */
 function outlineMaxChars(): number {
@@ -109,6 +112,7 @@ function listen(link: GovernorLink, overlay: Overlay | null, bubble: SpeechBubbl
       const { quietMode, textSize, hesitationMs, abandonMs } = readSettings(message.settings);
       trustedSites = readSettings(message.settings).trustedSites;
       cloudChosen = readSettings(message.settings).modelLocation === 'cloud';
+      localFallback = readSettings(message.settings).localVoiceFallback;
       bubble?.updateSettings(bubbleSettings(message.settings));
       // Closing it is no Dismissal: the User did not turn it down.
       if (quietMode && bubble?.state?.kind === 'offer') bubble.show(null);
@@ -168,6 +172,7 @@ async function start(): Promise<void> {
   const { hesitationMs, abandonMs, textSize } = readSettings(rawSettings);
   trustedSites = readSettings(rawSettings).trustedSites;
   cloudChosen = readSettings(rawSettings).modelLocation === 'cloud';
+  localFallback = readSettings(rawSettings).localVoiceFallback;
   const link = linkWatcher({ send, hesitationMs, abandonMs });
   // The Ghost_UI's overlay host goes on the Page once the body exists. It starts after the
   // Watcher, so a Ghost_UI that fails stops no Struggle_Signal. The overlay that it returns holds
@@ -192,17 +197,27 @@ async function start(): Promise<void> {
         onNextStep: () => showMe?.next(),
         onShow: (state) => showMe?.bubbleChanged(state),
         onAnswerTarget: (target, state) => showMe?.pointAt(target, state),
+        onPauseSteps: () => showMe?.pause(),
+        onResumeSteps: () => showMe?.resume(),
         // The tab never opens the microphone: the service worker records in the offscreen document (task 23.2).
         voice: voiceRequester(send),
-        // With Gemini chosen, answers are read in Gemini's natural voice, and the rest locally (task 23.3).
-        speaker: createNaturalSpeaker({ local: createSpeaker(), useCloud: () => cloudChosen, remote: remoteVoice }),
+        // With Gemini chosen, every text is read in Gemini's natural voice. The computer's voice reads only
+        // without Gemini, or when the Caregiver allows it after a failure (task 24.6).
+        speaker: createNaturalSpeaker({ local: createSpeaker(), useCloud: () => cloudChosen, localFallback: () => localFallback, remote: remoteVoice }),
         settings: bubbleSettings(rawSettings),
         onAskSomeone: () => {
           askSomeone(document, send, (state) => bubble?.show(state)).catch(logContentError);
         },
       });
-      showMe = startShowMe({ overlay, bubble, help });
-      link.setOfferHandler(bubble.showOffer);
+      // Model_Location is always Gemini or the on-device AI, so a page error is always put to the AI.
+      // When no AI answers, the fixed hint stays (task 24.11).
+      showMe = startShowMe({ overlay, bubble, help, explainErrors: () => true });
+      // The Governor allows an offer: the service worker gets its speech ready first, so the clip
+      // is kept or on its way when the offer shows and is read (task 24.6). It checks the settings too.
+      link.setOfferHandler(() => {
+        if (cloudChosen && bubble?.state === null) send({ type: 'warm-voice', text: spokenText({ kind: 'offer' }) }).catch(() => undefined);
+        return bubble?.showOffer() ?? false;
+      });
       startScamWarnings(overlay, link, reply, () => bubbleSettings(rawSettings).summonShortcut, bubble);
     }
   } finally {

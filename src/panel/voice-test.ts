@@ -2,15 +2,17 @@
 // the Gemini voice with a fixed short sentence, through the same steps that the Speech_Bubble's
 // voice uses, and shows what each step did in plain words in a status region. Under the button it
 // shows why the natural voice failed last (`lastVoiceProblem` in chrome.storage.session), or
-// "None". The button shows only while Gemini is chosen and a key is saved, and the key is never shown.
+// "None". The button always shows, and it is disabled with a note until Gemini is chosen and a key is saved. The key is never shown.
 import { readSettings } from '../shared/settings.ts';
 import type { Settings } from '../shared/types.ts';
 import type { TestVoiceMessage, VoiceProblem, VoiceStep, VoiceTrace } from '../shared/messages.ts';
 import {
+  CHROME_SAID,
   LAST_PROBLEM,
   LAST_PROBLEM_NONE,
   TRY_VOICE_HINT,
   TRY_VOICE_LABEL,
+  TRY_VOICE_NEEDS_GEMINI,
   TRY_VOICE_RUNNING,
   VOICE_REASONS,
   VOICE_STEP_NAMES,
@@ -32,19 +34,20 @@ const fill = (template: string, values: Record<string, string | number>): string
 /** The saved `lastVoiceProblem`, checked field by field, or null when there is none or it is damaged. */
 export function readVoiceProblem(raw: unknown): VoiceProblem | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const { step, detail, at } = raw as Record<string, unknown>;
+  const { step, detail, at, chrome } = raw as Record<string, unknown>;
   if (!STEPS.includes(step as VoiceStep) || typeof detail !== 'string' || typeof at !== 'number' || !Number.isFinite(at)) return null;
-  return { step: step as VoiceStep, detail, at };
+  return { step: step as VoiceStep, detail, ...(typeof chrome === 'string' && chrome !== '' ? { chrome } : {}), at };
 }
 
 /** The "Last problem" line. */
 export function lastProblemText(problem: VoiceProblem | null): string {
   if (problem === null) return LAST_PROBLEM_NONE;
-  return fill(LAST_PROBLEM, {
+  const text = fill(LAST_PROBLEM, {
     step: VOICE_STEP_NAMES[problem.step],
     reason: problem.step === 'wait' ? VOICE_WAIT_REASON : reasonText(problem.detail),
     time: new Date(problem.at).toLocaleTimeString(),
   });
+  return problem.chrome === undefined ? text : `${text} ${fill(CHROME_SAID, { message: problem.chrome })}`;
 }
 
 /** The lines of a test result, one for each thing that each step reported, and the one sentence at the end. */
@@ -80,6 +83,7 @@ export function voiceTraceLines(trace: VoiceTrace): string[] {
     if (error !== '') lines.push(fill(playback.started && playback.via === 'web-audio' ? VOICE_TEST_LINES.playerFirstError : VOICE_TEST_LINES.playerError, { error }));
   }
   lines.push(failed === undefined ? VOICE_TEST_LINES.allWorks : fill(VOICE_TEST_LINES.failed, { step: VOICE_STEP_NAMES[failed.step], reason: reasonText(failed.detail) }));
+  if (failed?.chrome !== undefined) lines.push(fill(CHROME_SAID, { message: failed.chrome }));
   return lines;
 }
 
@@ -110,10 +114,10 @@ async function readProblem(): Promise<VoiceProblem | null> {
 }
 
 /**
- * Builds the button, the "Last problem" line, and the result region. The result region
- * (role="status") exists from the start, and the button and the line show only while Gemini is
- * chosen with a saved key. While a test runs the button is aria-disabled, not disabled, so a
- * focused button keeps focus.
+ * Builds the button, the "Last problem" line, and the result region. The button always shows
+ * (task 24.8). While Gemini is not chosen or no key is saved, it is aria-disabled with a plain
+ * note, and a click does nothing. The result region (role="status") exists from the start. The
+ * button is aria-disabled, not disabled, so a focused button keeps focus.
  */
 export function voiceTestPart(doc: Document, settings: Settings): HTMLElement {
   const part = doc.createElement('div');
@@ -125,10 +129,13 @@ export function voiceTestPart(doc: Document, settings: Settings): HTMLElement {
   const button = doc.createElement('button');
   button.type = 'button';
   button.textContent = TRY_VOICE_LABEL;
+  const note = doc.createElement('p');
+  note.id = 'try-voice-note';
+  note.textContent = TRY_VOICE_NEEDS_GEMINI;
   const last = doc.createElement('p');
   last.id = 'last-voice-problem';
   last.textContent = LAST_PROBLEM_NONE;
-  controls.append(hint, button, last);
+  controls.append(hint, button, note, last);
   const result = doc.createElement('div');
   result.setAttribute('role', 'status');
   result.id = 'try-voice-result';
@@ -142,8 +149,18 @@ export function voiceTestPart(doc: Document, settings: Settings): HTMLElement {
   const refreshLast = async (): Promise<void> => {
     last.textContent = lastProblemText(await readProblem());
   };
+  let ready = false;
+  let running = false;
+  const paint = (): void => {
+    note.hidden = ready;
+    if (ready) button.removeAttribute('aria-describedby');
+    else button.setAttribute('aria-describedby', note.id);
+    if (ready && !running) button.removeAttribute('aria-disabled');
+    else button.setAttribute('aria-disabled', 'true');
+  };
   const sync = (current: Settings): void => {
-    controls.hidden = !(current.modelLocation === 'cloud' && current.cloudApiKey !== '');
+    ready = current.modelLocation === 'cloud' && current.cloudApiKey !== '';
+    paint();
   };
   sync(settings);
   void refreshLast();
@@ -153,17 +170,16 @@ export function voiceTestPart(doc: Document, settings: Settings): HTMLElement {
     if (area === 'local' && changes.settings !== undefined) sync(readSettings(changes.settings.newValue));
   });
 
-  let running = false;
   button.addEventListener('click', () => {
-    if (running) return;
+    if (running || !ready) return;
     running = true;
-    button.setAttribute('aria-disabled', 'true');
+    paint();
     result.replaceChildren(line(TRY_VOICE_RUNNING));
     void askTestVoice().then(async (trace) => {
       result.replaceChildren(...voiceTraceLines(trace).map(line));
       await refreshLast();
       running = false;
-      button.removeAttribute('aria-disabled');
+      paint();
     });
   });
   return part;

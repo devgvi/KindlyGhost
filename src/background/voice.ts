@@ -8,7 +8,7 @@ import { cloudSpeak, cloudTranscribe } from '../helper/cloud.ts';
 import { tidySaid } from '../helper/cloud-problem.ts';
 import { speechText } from '../helper/cloud-request.ts';
 import type { SpeechResult } from '../helper/cloud-run.ts';
-import { ensureOffscreen, ensureOffscreenInfo, OFFSCREEN_PATH, type OffscreenInfo, type OffscreenUse } from '../helper/on-device.ts';
+import { ensureOffscreen, ensureOffscreenInfo, OFFSCREEN_PATH, sendToOffscreen, type OffscreenInfo, type OffscreenUse } from '../helper/on-device.ts';
 import {
   CLOUD_TIMEOUT_MS,
   PLAYBACK_START_MS,
@@ -35,9 +35,28 @@ import type {
   VoiceProblemMessage,
   VoiceResult,
   VoiceTrace,
+  WarmVoiceMessage,
 } from '../shared/messages.ts';
 import { cleanQuestion } from '../shared/redact.ts';
 import { readSettings, talkToMeOn } from '../shared/settings.ts';
+import {
+  COPIED_MESSAGE,
+  COPY_FAILED_MESSAGE,
+  COULD_NOT_READ_MESSAGE,
+  MARKED_ON_PAGE,
+  NO_MICROPHONE_MESSAGE,
+  NO_MORE_STEPS_MESSAGE,
+  NO_STEP_MESSAGE,
+  NOTHING_HEARD_MESSAGE,
+  OFFER_MESSAGE,
+  QUESTION_BUSY_MESSAGE,
+  QUESTION_FAILED_MESSAGE,
+  VOICE_BUSY_MESSAGE,
+  VOICE_FAILED_MESSAGE,
+  VOICE_OFF_MESSAGE,
+  VOICE_WARNING_MESSAGE,
+} from '../ui/text.ts';
+import { ClipCache } from './clip-cache.ts';
 import { readLocal } from './storage.ts';
 
 export interface VoiceDeps {
@@ -50,7 +69,7 @@ export interface VoiceDeps {
 const REAL: VoiceDeps = {
   readSettings: async () => (await readLocal('settings')).settings,
   ensureOffscreen,
-  send: (message) => chrome.runtime.sendMessage(message),
+  send: sendToOffscreen,
   transcribe: cloudTranscribe,
 };
 
@@ -119,7 +138,10 @@ export async function stopVoiceForTab(tabId: number | undefined, cancel: boolean
 // the Page. The offscreen document opens while Gemini works, so the two waits overlap. The reply
 // to the tab comes when the sound has started, and the tab never gets the audio. On any problem
 // the service worker writes down why (`lastVoiceProblem`) before the reply says so, and the tab
-// then reads the text with a local voice. Each tab has at most one reading: a newer text, a
+// then reads the text with a local voice only if the Caregiver allowed it (`localVoiceFallback`,
+// task 24.6). Every shown text is read this way, not only answers. The audio of fixed sentences
+// (the offer, the notices) is kept in memory (ClipCache, up to 30), and a warm-voice message
+// fetches the offer's audio early without playing it. Each tab has at most one reading: a newer text, a
 // stop-speech, or a closed tab ends the one before. The "Try the voice" button in the settings
 // page runs the very same steps (runSpeech) with a fixed sentence.
 
@@ -135,11 +157,64 @@ export interface SpeakDeps {
   writeProblem: (problem: VoiceProblem | null) => Promise<void>;
 }
 
+/** The sentences that never change, whatever the Page says. Only these are kept as clips, and only these may be warmed. */
+const FIXED_TEXTS: ReadonlySet<string> = new Set([
+  OFFER_MESSAGE,
+  COULD_NOT_READ_MESSAGE,
+  NO_STEP_MESSAGE,
+  NO_MORE_STEPS_MESSAGE,
+  QUESTION_FAILED_MESSAGE,
+  QUESTION_BUSY_MESSAGE,
+  MARKED_ON_PAGE,
+  NOTHING_HEARD_MESSAGE,
+  VOICE_FAILED_MESSAGE,
+  NO_MICROPHONE_MESSAGE,
+  VOICE_OFF_MESSAGE,
+  VOICE_BUSY_MESSAGE,
+  VOICE_WARNING_MESSAGE,
+  COPIED_MESSAGE,
+  COPY_FAILED_MESSAGE,
+]);
+
+/** The generated audio of fixed sentences. It goes when the service worker restarts. */
+const clips = new ClipCache();
+/** Fixed sentences whose speech request runs now, so a second ask waits for it and sends no second request. */
+const pending = new Map<string, Promise<SpeechResult>>();
+
+/**
+ * The speech for a text: a kept clip for a fixed sentence, or one speech request. A fixed
+ * sentence's clip is kept for the next time. A page-dependent text is never kept here (the
+ * answer cache keeps those answers). A request that a warm-voice message started is joined, not repeated.
+ */
+async function speechFor(text: string, deps: Pick<SpeakDeps, 'speak'>): Promise<SpeechResult> {
+  if (!FIXED_TEXTS.has(text)) return deps.speak(text, AbortSignal.timeout(SPEECH_TIMEOUT_MS));
+  const key = ClipCache.key(SPEECH_VOICE_NAME, text);
+  const kept = clips.get(key);
+  if (kept !== undefined) return kept;
+  const running = pending.get(key);
+  if (running !== undefined) {
+    try {
+      return await running;
+    } catch {
+      // The early request failed, so this one asks again.
+    }
+  }
+  const request = deps.speak(text, AbortSignal.timeout(SPEECH_TIMEOUT_MS));
+  pending.set(key, request);
+  try {
+    const clip = await request;
+    clips.set(key, clip);
+    return clip;
+  } finally {
+    if (pending.get(key) === request) pending.delete(key);
+  }
+}
+
 const REAL_SPEAK: SpeakDeps = {
   readSettings: REAL.readSettings,
   speak: cloudSpeak,
   ensureOffscreen: ensureOffscreenInfo,
-  play: (message) => chrome.runtime.sendMessage(message),
+  play: sendToOffscreen,
   stopAudio: (tabId) => chrome.runtime.sendMessage({ type: 'stop-audio', tabId } satisfies StopAudioMessage),
   tellTab: (tabId, message) => chrome.tabs.sendMessage(tabId, message),
   writeProblem: async (problem) => {
@@ -165,6 +240,15 @@ function describeError(error: unknown): string {
   // A cloud error's message is the whole reason, such as "HTTP 404", and its name is only "CloudError".
   if (label === 'CloudError' && typeof message === 'string') return tidySaid(message, '');
   return tidySaid(typeof message === 'string' && message !== '' ? `${label}: ${message}` : label, '');
+}
+
+/** The note for a send that got an `undefined` reply and no error. */
+const NO_REPLY_NOTE = 'The reply was undefined.';
+
+/** The message of an error, on one line with no key, or the name when it has none. */
+function errorText(error: unknown): string {
+  const message = typeof error === 'object' && error !== null ? (error as { message?: unknown }).message : error;
+  return tidySaid(typeof message === 'string' && message !== '' ? message : describeError(error), '');
 }
 
 /** What the offscreen document said about the sound, with every field checked. Anything else counts as no reply. */
@@ -218,7 +302,7 @@ async function runSpeech(text: string, run: SpeechRun, deps: SpeakDeps): Promise
   const trace: VoiceTrace = { request: { ok: false, ms: 0, model: SPEECH_MODEL_ID, voice: SPEECH_VOICE_NAME, bytes: 0 } };
   let speech: SpeechResult;
   try {
-    speech = await deps.speak(text, AbortSignal.timeout(SPEECH_TIMEOUT_MS));
+    speech = await speechFor(text, deps);
     trace.request = { ...trace.request, ok: true, status: speech.status, ms: Date.now() - began, bytes: speech.bytes };
   } catch (error) {
     const detail = describeError(error);
@@ -245,10 +329,15 @@ async function runSpeech(text: string, run: SpeechRun, deps: SpeakDeps): Promise
     timeoutMs: PLAYBACK_START_MS,
     ...(run.untilEndMs === undefined ? {} : { untilEndMs: run.untilEndMs }),
   };
+  // What Chrome said about the last send that got no answer, word for word (task 24.8).
+  let chromeSaid: string | undefined;
   const send = async (): Promise<unknown> => {
     try {
-      return await deps.play(message);
-    } catch {
+      const answer = await deps.play(message);
+      chromeSaid = answer === undefined ? NO_REPLY_NOTE : undefined;
+      return answer;
+    } catch (error) {
+      chromeSaid = errorText(error);
       return undefined;
     }
   };
@@ -273,14 +362,15 @@ async function runSpeech(text: string, run: SpeechRun, deps: SpeakDeps): Promise
   trace.playback = { ok, ...detail };
   if (!ok) {
     const said = detail.errorName === undefined ? 'NotEnded' : detail.errorMessage === undefined ? detail.errorName : `${detail.errorName}: ${detail.errorMessage}`;
-    trace.failed = { step: 'playback', detail: said };
+    trace.failed = { step: 'playback', detail: said, ...(event === 'none' && chromeSaid !== undefined ? { chrome: chromeSaid } : {}) };
   }
   return trace;
 }
 
 /** Writes down the failure of a trace, or clears the last one when the voice worked. Never throws. */
 async function recordTrace(trace: VoiceTrace, deps: Pick<SpeakDeps, 'writeProblem'>): Promise<void> {
-  const problem: VoiceProblem | null = trace.failed === undefined ? null : { step: trace.failed.step, detail: trace.failed.detail, at: Date.now() };
+  const problem: VoiceProblem | null =
+    trace.failed === undefined ? null : { step: trace.failed.step, detail: trace.failed.detail, ...(trace.failed.chrome === undefined ? {} : { chrome: trace.failed.chrome }), at: Date.now() };
   await deps.writeProblem(problem).catch(() => undefined);
 }
 
@@ -359,9 +449,23 @@ export function fromOffscreen(sender: chrome.runtime.MessageSender): boolean {
   return sender.id === chrome.runtime.id && sender.tab === undefined && sender.url === chrome.runtime.getURL(OFFSCREEN_PATH);
 }
 
-/** Forgets every reading. For tests. */
+/**
+ * Gets the speech for a fixed sentence ready while the tab shows it (task 24.6). It fetches the
+ * audio and keeps the clip, and plays nothing, writes nothing down, and opens no offscreen
+ * document. It needs the same settings as the natural voice, and ignores any other text, so a
+ * tab can't use it to send arbitrary text to Gemini.
+ */
+export async function answerWarmVoice(message: WarmVoiceMessage, deps: Pick<SpeakDeps, 'readSettings' | 'speak'> = REAL_SPEAK): Promise<void> {
+  if (typeof message.text !== 'string' || !FIXED_TEXTS.has(message.text)) return;
+  if (!speechAllowed(await deps.readSettings())) return;
+  await speechFor(message.text, deps).catch(() => undefined);
+}
+
+/** Forgets every reading and every kept clip. For tests. */
 export function resetSpeech(): void {
   wanted.clear();
+  clips.clear();
+  pending.clear();
 }
 
 /** Forgets the recording tab. For tests. */

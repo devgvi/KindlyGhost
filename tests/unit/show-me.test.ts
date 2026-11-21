@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Checks the page explanation and Show_Me_Mode (src/ui/show-me.ts) with the real Speech_Bubble
 // and help requester. Criteria: 4.6, 4.8, 4.10, 5.1 to 5.3, 5.6 to 5.9, 5.13, 5.17, 5.18, 6.6.
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { SAFETY_NOTES } from '../../src/shared/constants.ts';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { ERROR_SETTLE_MS, SAFETY_NOTES } from '../../src/shared/constants.ts';
 import type { ContentToWorkerMessage } from '../../src/shared/messages.ts';
 import { checkPlainLanguage, splitSentences } from '../../src/shared/plain-language.ts';
 import type { GuidanceStep } from '../../src/shared/types.ts';
@@ -94,8 +94,8 @@ it('shows the Page_Summary with its Safety_Note and the Next_Step_Button in plac
   expect(bubble.state).toEqual({ kind: 'waiting' });
   await settle();
   expect(texts()).toEqual(['This page asks for your password.', SAFETY_NOTES.sensitive]);
-  // The "Ask me" box's Send button follows a Page_Summary (task 23.1).
-  expect(buttons()).toEqual([BUTTON_LABELS.next, BUTTON_LABELS.send, BUTTON_LABELS.close]);
+  // The "Ask the Ghost" box's Send button follows a Page_Summary (task 23.1).
+  expect(buttons()).toEqual([BUTTON_LABELS.send, BUTTON_LABELS.next, BUTTON_LABELS.close]);
 });
 
 it('shows a small label naming the helper under the summary and each step, and does not announce it (21.3)', async () => {
@@ -117,7 +117,7 @@ it('shows the could-not-read notice, whose try-again button asks again with the 
   bubble.summon('toolbar');
   await settle();
   expect(texts()).toEqual([COULD_NOT_READ_MESSAGE]);
-  expect(buttons()).toEqual([BUTTON_LABELS.tryAgain, BUTTON_LABELS.send, BUTTON_LABELS.close]);
+  expect(buttons()).toEqual([BUTTON_LABELS.send, BUTTON_LABELS.tryAgain, BUTTON_LABELS.close]);
   replies.push({ task: 'summary', summary: { text: 'This page gives news.' } });
   press(BUTTON_LABELS.tryAgain);
   expect(bubble.state).toEqual({ kind: 'waiting' });
@@ -130,7 +130,7 @@ it('walks the steps one at a time with the Next_Step_Button, then ends with the 
   await startSteps();
   expect(showMe.active).toBe(true);
   expect(texts()).toEqual([STEPS[0]?.instruction, SAFETY_NOTES.sensitive]);
-  expect(buttons()).toEqual([BUTTON_LABELS.next, BUTTON_LABELS.stop, BUTTON_LABELS.close]);
+  expect(buttons()).toEqual([BUTTON_LABELS.send, BUTTON_LABELS.next, BUTTON_LABELS.stop, BUTTON_LABELS.close]);   // with the "Ask the Ghost" box (task 24.9)
   expect(regions.spotlight.hidden).toBe(false);
   expect(ghost.at(-1)).toMatch(/^point-/);
   press(BUTTON_LABELS.next);
@@ -143,16 +143,26 @@ it('walks the steps one at a time with the Next_Step_Button, then ends with the 
 
 it('moves on at Step_Completion: the User filling the field, then clicking the control (5.6)', async () => {
   await startSteps();
-  const field = document.getElementById('name') as HTMLInputElement;
-  dispatchTrusted(field, new Event('change', { bubbles: true }));
-  expect(texts()[0]).toBe(STEPS[0]?.instruction);       // still empty, so no Step_Completion
-  field.value = 'Ada';
-  field.dispatchEvent(new Event('change', { bubbles: true }));
-  expect(texts()[0]).toBe(STEPS[0]?.instruction);       // not trusted, so not the User
-  dispatchTrusted(field, new Event('change', { bubbles: true }));
-  expect(texts()).toEqual([STEPS[1]?.instruction]);
-  dispatchTrusted(document.getElementById('go') as HTMLElement, new MouseEvent('click', { bubbles: true }));
-  expect(texts()).toEqual([NO_MORE_STEPS_MESSAGE]);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const field = document.getElementById('name') as HTMLInputElement;
+    dispatchTrusted(field, new Event('change', { bubbles: true }));
+    vi.advanceTimersByTime(ERROR_SETTLE_MS);
+    expect(texts()[0]).toBe(STEPS[0]?.instruction);       // still empty, so no Step_Completion
+    field.value = 'Ada';
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    vi.advanceTimersByTime(ERROR_SETTLE_MS);
+    expect(texts()[0]).toBe(STEPS[0]?.instruction);       // not trusted, so not the User
+    dispatchTrusted(field, new Event('change', { bubbles: true }));
+    expect(texts()[0]).toBe(STEPS[0]?.instruction);       // waits ERROR_SETTLE_MS for a page error (task 24.11)
+    vi.advanceTimersByTime(ERROR_SETTLE_MS);
+    expect(texts()).toEqual([STEPS[1]?.instruction]);
+    dispatchTrusted(document.getElementById('go') as HTMLElement, new MouseEvent('click', { bubbles: true }));
+    vi.advanceTimersByTime(ERROR_SETTLE_MS);
+    expect(texts()).toEqual([NO_MORE_STEPS_MESSAGE]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('ends Show_Me_Mode and removes the Spotlight on the stop button or Esc (5.9, 5.18)', async () => {

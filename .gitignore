@@ -4,6 +4,10 @@ dist/
 dist-test/
 dist-dev/
 dist-axe/
+dist-demo/
+
+# The demo video and its clips, cards, and stills (npm run record:demo)
+demo/
 
 # Playwright output, and the Playwright MCP server's page snapshots and logs
 test-results/
