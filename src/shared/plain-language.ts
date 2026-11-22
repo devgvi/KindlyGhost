@@ -55,6 +55,7 @@ const SYLLABLE_EXCEPTIONS: ReadonlyMap<string, number> = new Map([
   ['hundred', 2],
   ['idea', 3],
   ['ideas', 3],
+  ['listening', 2],                              // said "LIS-ning", with no sound for the middle "e"
   ['maybe', 2],
   ['quiet', 2],
   ['video', 3],

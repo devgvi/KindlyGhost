@@ -4,7 +4,7 @@
 
 This plan builds the "Kindly Ghost" Chrome extension (Manifest V3) in TypeScript with Vite, Vitest, fast-check, Playwright, and axe-core, as design.md describes. The remaining work was cut to about 15 tasks so that the result is a good hackathon demo of what the source document asks for, not a production product. The order is: finish the Page_Outline, the Helper (Local_Fallback and the on-device model), the Ghost_UI, the Caregiver_Panel, accessibility, the scam safety nets, "Ask someone I trust", the demo flows, and delivery. Each property test is one short file, `tests/property/property-NN.test.ts`, written in the task that builds the code it tests.
 
-Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17), the Warning_History (Requirement 10), the Scam_Warning hold-back (8.15), model-decided Ambiguous_Cases (8.6 to 8.8, 8.17, 8.20), shown warnings changing the Helper (4.12, 5.20, 5.21), continue-helping on a new Page (5.14), the Stretch_Warnings (Requirement 11), properties 13 to 18, and the timing and live-site tests. Section 21 brings back the Cloud_Model (Requirement 7 criteria 1, 4 to 7, 9, 10, 13, and 16) as an online Gemini choice. Section 23 brings back Voice_Input (2.7, 12.9, 12.10) as an opt-in that uses Gemini.
+Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17), the Warning_History (Requirement 10), the Scam_Warning hold-back (8.15), model-decided Ambiguous_Cases (8.6 to 8.8, 8.17, 8.20), shown warnings changing the Helper (4.12, 5.20, 5.21), continue-helping on a new Page (5.14), the Stretch_Warnings (Requirement 11), properties 13 to 18, and the timing and live-site tests. Section 21 brings back the Cloud_Model (Requirement 7 criteria 1, 4 to 7, 9, 10, 13, and 16) as an online Gemini choice. Section 23 brings back Voice_Input (2.7, 12.9, 12.10) as an opt-in that uses Gemini. Section 27 brings back some of the Stretch_Warnings (Requirement 11), and French and other languages stay deferred.
 
 ## Tasks
 
@@ -751,6 +751,90 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     - _Requirements: 14.6, 8.12, 9.2, 16.13_
     - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
 
+- [x] 27. Everyday usability and new kinds of help
+
+  - [x] 27.1 Add a small Ghost button in the page corner
+    - Add the setting `cornerGhost` (`'bottom-right'`, `'bottom-left'`, or `'off'`, default `'bottom-right'`) to settings and TabSettings (a flag), with a labelled radio group on the settings page ("Ghost button on the page").
+    - In the overlay, add a real `<button>` of about 3em with a still Ghost sprite (no animation, no glow) and the accessible name "Ask the Ghost for help". Fix it in the chosen corner with a 16 px margin, and set `pointer-events: auto` only on the button. It never takes focus by itself, is the last Tab stop of the overlay, and scales with Text_Size.
+    - A click does what a toolbar Summon does (source `button`, resets the Governor like a Summon) and moves focus into the bubble. Hide the button while a bubble, an offer, or a warning card is shown, in full screen, and when printing. It stays shown in Quiet_Mode, since the User asked for it.
+    - Unit-test the visibility rules, the Summon on click, and the setting; add the button to the axe scan and the keyboard test.
+    - _Requirements: 3.6, 2.8, 14.2, 14.3, 14.7_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the axe scan and keyboard test above); keep each test file short.
+
+  - [x] 27.2 Split the settings page into Simple and Advanced
+    - Simple, always shown: Text size, "Read my words out loud" (and "Talk to me"), "Who to ask for help", Quiet mode, "Ghost button on the page", and "Websites you trust".
+    - Advanced, in a closed `<details>` named "More settings": Offers each hour, the two waits, the AI helper section (choice, key, on-device diagnosis and flags, test buttons), "Try the voice", and "If Gemini's voice can't play, use the computer's voice".
+    - Keep every element id and test working, or update the tests. Keep plain headings on the sections.
+    - Make the axe scan cover both parts with the details open.
+    - _Requirements: 13.1, 14.2, 14.3_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 27.3 Add a first-run welcome
+    - On first install (not on update), open the settings page in a new tab with a welcome panel on top, shown one step at a time with "Step 2 of 5", "Next", "Back", and "Skip". The steps: (1) the Ghost introduces itself; (2) choose Text size, with a live sample; (3) "Read my words out loud" with a "Hear a sample" button; (4) "Who should I ask for help?" (name, email, phone); (5) "Pick my helper": Gemini online (a key box and the link to get a key) or simple rules only.
+    - Each step saves through `validateSetting()`. A final "Try me" step says to open a website and click the Ghost in the corner.
+    - Store `welcomeDone`, and add a "Show the welcome again" link on the settings page. Add no new permission.
+    - Write the text at grade 7 or lower in `src/panel/text.ts`, and keep it friendly to the keyboard and screen readers.
+    - Unit-test each step, skipping, saving, and not reopening on update.
+    - _Requirements: 13.1, 13.5, 14.2, 7.1_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 27.4 Add an "Is this safe?" check
+    - Add a button "Is this safe?" beside the question box on help bubbles, and a second entry in the corner Ghost's bubble. Add a new HelpTask `safety` with the schema `{ verdict, summary, signs: [{ sign, evidence }] }`: the verdict is one of looks-ok, be-careful, looks-like-a-scam, or not-sure; up to 3 signs; the summary has at most 3 sentences and 40 words; every `evidence` quote must be found in the Page_Outline, as in task 23.7.
+    - The prompt gives the model the host, the lookalike-check result, the tech-support score, and the list of warning signs (urgent deadlines; payment by gift card, crypto, or transfer; requests for passwords, codes, or PINs; unexpected fees or prizes; a name that doesn't match the address; remote-access software). Use a larger main-text excerpt (up to 4,000 characters) for this task, so an open email's text is included.
+    - Follow the Scam_Warning wording rules: likelihood words only ("might", "looks like"), never "This is a scam", and always what to do next, with the "Ask someone I trust" button beside the answer. The Ghost never blocks or acts.
+    - Without an AI, answer from the existing detectors only and say plainly: "I found no known warning signs, but that doesn't mean it's safe."
+    - Add a fake webmail page with a scam message to `tests/scam-pages/scam-email.html`. Add the request builder to Property 5, and the wording rule to a unit test.
+    - _Requirements: 8.9, 8.10, 6.4, 7.5, 9.1_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the one fake page above); keep each test file short.
+
+  - [x] 27.5 Add "Ask the Ghost about this" for selected text
+    - Add a context-menu item on selected text (permission `contextMenus`; update the manifest test and the README privacy notes) and a keyboard command `explain-selection` (Alt+Shift+E).
+    - Both open the bubble with the selected text (at most 1,500 characters, through `redactNumbers()`) as quoted data, and ask "What does this mean?".
+    - Add a `selection` field to the question request, with the same evidence rule. The answer explains in plain words (at most 3 sentences).
+    - Send only the selection and the page's Page_Outline to Gemini, and only when the User chooses this, with Gemini on. Without an AI, the bubble says that an AI is needed.
+    - Unit-test the menu and command wiring with fakes, the redaction, and the request builder (Property 5).
+    - _Requirements: 4.1, 6.2, 6.4, 14.2_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 27.6 Add a "My details" copy card
+    - Add a "My details (kept on this computer)" section in Simple settings: full name, street address, town or city, postcode, phone, and email. Store them only in `chrome.storage.local`, never in TabSettings, the Page_Outline, any model request, or any message except a reply to a request from the User's own step. Validate lengths, and reuse the phone and email rules.
+    - On a step whose Target_Element matches a saved detail (by `autocomplete` token, `type`, or label as whole words), show "Your postcode: SW1A 1AA" in the bubble with a "Copy it" button and the message "Copied it." The Ghost never types or sets a value.
+    - Card, ID, password, and one-time-code fields never match.
+    - Add a privacy test (Property 5): set markers in every detail and check that none appears in any outline, help request, question request, or cloud request builder. Property 7 stays passing.
+    - _Requirements: 6.1, 5.15, 5.16, 13.1_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 27.7 Give the Ghost moods, and a clearer microphone button
+    - Wire the sprite states: `think` while waiting, `wave` when an offer first shows and on a Summon, `point-*` during steps, `happy` at the end of Show_Me_Mode and when a page error is fixed, and `careful` with a Scam_Warning.
+    - Show still frames with reduced motion. Motion stops within 5 seconds, with no flashing or shaking.
+    - Make the microphone button at least 44 px, with an inline SVG icon (`aria-hidden`) and the visible label "Talk to the Ghost". The listening state says "I'm listening" and shows a stop button.
+    - Unit-test the state mapping and reduced motion; add the button to the axe scan.
+    - _Requirements: 2.9, 14.7, 14.9, 2.7_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the axe scan above); keep each test file short.
+
+  - [x] 27.8 Add three rule-based scam warnings
+    - Add three `ScamRule` modules in `src/scam/stretch/`: a request to pay with gift cards, cryptocurrency, or a transfer to a person (naming the method); a request to read out or send a one-time code or PIN to someone ("Your bank will never ask you for this code."); and pressure language ("act now", "account suspended", "you've won") that counts only together with a payment or password request.
+    - Each shows a Scam_Warning card with likelihood wording, at most 3 sentences and 25 words, naming what looks unsafe and what to do, even in Quiet_Mode.
+    - Write a property test for the wording of every warning text (likelihood words, the limits, an action sentence, no all-capital words, no exclamation marks). Add fixtures for a normal checkout and a bank login that must stay quiet, and a gift-card scam page that must warn.
+    - Feed the rules' results into "Is this safe?" (task 27.4).
+    - _Requirements: 11.2, 11.4, 11.5, 11.9, 8.9, 8.10_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 27.9 Update the README and the Kiro write-up
+    - `README.md` and `docs/kiro-writeup.md` still say "no cloud model". Describe what is built now: the Gemini online and on-device choice (and the privacy trade-off of a free key), voice questions and the natural voice, "Is this safe?", "Ask the Ghost about this", "My details", the corner button, the welcome, and the scam checks.
+    - Describe the real-address and real-site checks with their numbers, and the commands `npm run record:demo`, `check:addresses`, `check:real-sites`, and `check:gemini`. Note the Chrome version and hardware limits of the on-device AI honestly.
+    - Add the Kiro story: the spec cut from 123 tasks to a plan, steering, hooks, property tests, the MCP replay, and what the real-site runs found.
+    - Keep "Kindly Ghost" as the only name and no Microsoft_Mark, and keep the project-story test passing.
+    - _Requirements: 15.4, 15.7, 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 27.10 Add the new features to the demo video
+    - In `tools/record-demo.ts` and `demo/narration.json`, add short scenes: the corner button opening the Ghost; "Is this safe?" on the fake webmail scam message (the verdict and the signs); "My details" on the government form (Copy it, with the viewer pasting by their own hand); and "Ask the Ghost about this" on selected text. The Ghost's moods are visible throughout.
+    - Keep the video under 2 minutes 55 seconds with narration. Shorten the earlier scenes' pauses and drop the settings scene's slow scroll if needed.
+    - Update the stub mode's recorded answers for the new tasks, run the stand-in recording, and check a still from each new scene by eye.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the recording above); keep each test file short.
+
 ## Notes
 
 - No optional tasks remain. Every task, including its tests, is required.
@@ -838,7 +922,17 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     { "id": 72, "tasks": ["26.1"] },
     { "id": 73, "tasks": ["26.2"] },
     { "id": 74, "tasks": ["26.3"] },
-    { "id": 75, "tasks": ["26.4"] }
+    { "id": 75, "tasks": ["26.4"] },
+    { "id": 76, "tasks": ["27.1"] },
+    { "id": 77, "tasks": ["27.2"] },
+    { "id": 78, "tasks": ["27.3"] },
+    { "id": 79, "tasks": ["27.4"] },
+    { "id": 80, "tasks": ["27.5"] },
+    { "id": 81, "tasks": ["27.6"] },
+    { "id": 82, "tasks": ["27.7"] },
+    { "id": 83, "tasks": ["27.8"] },
+    { "id": 84, "tasks": ["27.9"] },
+    { "id": 85, "tasks": ["27.10"] }
   ]
 }
 ```

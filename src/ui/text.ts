@@ -58,6 +58,8 @@ export const CLOUD_REJECTED_TEXT = {
   // The evidence check (23.7). Since task 23.8 a failed quote gets a retry and then "I can't find
   // that on this page.", so this line is only a calm stand-in that names no error.
   evidence: "Gemini answered, but I couldn't check its answer on this page.",
+  // The wording check of "Is this safe?" (task 27.4): a sure claim, or no next step.
+  wording: 'Gemini answered, but its words were too sure, or had no next step.',
 } as const;
 
 /**
@@ -75,6 +77,45 @@ export const ANSWERED_INSTEAD_LABELS = {
   'local-fallback': 'I used simple rules.',
 } as const;
 
+/** The one line that names each verdict of the "Is this safe?" check (task 27.4). Each is a likelihood, never a sure claim (8.9). */
+export const SAFETY_VERDICT_LINES = {
+  'looks-ok': 'This looks OK.',
+  'be-careful': 'Be careful.',
+  'looks-like-a-scam': 'This looks like a scam.',
+  'not-sure': "I'm not sure.",
+} as const;
+
+/** The signs that I name myself, from my own checks, when no AI answers. "<brand>" becomes the brand's name (task 27.4). */
+export const SAFETY_SIGN_TEXT = {
+  lookalike: 'This website name might copy <brand>.',
+  techSupport: 'This page might be a fake computer alert.',
+  brandLogin: 'This sign-in page might not be on the real website.',
+} as const;
+
+/** What I say when one of my own checks found a sign, and when none did (task 27.4). */
+export const SAFETY_WITH_SIGNS_SUMMARY = "Don't pay or type private details here. Close the page, or ask someone you trust. It's OK to stop.";
+export const SAFETY_NO_SIGNS_SUMMARY = "I found no known warning signs, but that doesn't mean it's safe. If you're not sure, ask someone you trust.";
+
+/** What the "Is this safe?" bubble says while I look at the page, before the verdict (task 27.4). */
+export const SAFETY_WAITING_MESSAGE = "I'm looking at this page.";
+
+/**
+ * The concern sentence of the Caregiver_Message after a risky "Is this safe?" verdict (task 27.4;
+ * 9.10). Each is a likelihood, never a sure claim (8.9).
+ */
+export const SAFETY_CONCERN_SENTENCE = {
+  'be-careful': 'It might not be safe.',
+  'looks-like-a-scam': 'It looks like it might be a scam.',
+} as const;
+
+/** One sign in the "Is this safe?" list: the sign's sentence, then the page's own words in quotation marks when there are any. */
+export function safetySignLine(sign: string, quote: string): string {
+  return quote === '' ? sign : `${sign} "${quote}"`;
+}
+
+/** The accessible name of the small Ghost button in the Page's corner. It has no visible text, only the Ghost (task 27.1, 14.3). */
+export const CORNER_BUTTON_NAME = 'Ask the Ghost for help';
+
 /** Button labels. Each accessible name is its visible label (14.3). */
 export const BUTTON_LABELS = {
   accept: 'Yes, please',
@@ -86,10 +127,12 @@ export const BUTTON_LABELS = {
   stopSpeaking: 'Stop reading aloud',
   closeWarning: 'Close this warning',
   askSomeone: 'Ask someone I trust',
+  safe: 'Is this safe?',
+  back: 'Back',
   copy: 'Copy the message',
   send: 'Send',
-  talk: 'Say your question',
-  stopListening: "I'm done",
+  talk: 'Talk to the Ghost',
+  stopListening: 'Stop listening',
   dontSend: "Don't send yet",
 } as const;
 
@@ -138,6 +181,17 @@ export const QUESTION_FAILED_MESSAGE = "I couldn't answer that. You can ask agai
  */
 export const QUESTION_BUSY_MESSAGE = 'Gemini is busy right now. Ask again in a minute.';
 
+// Ask the Ghost about the selected words (task 27.5)
+
+/** The question that goes with the selected words, through the usual question flow. */
+export const EXPLAIN_QUESTION = 'What does this mean?';
+
+/** Shown when the shortcut or the menu is used with no words selected, or with a selection inside a box that the User types in. */
+export const SELECT_FIRST_MESSAGE = 'Select some words on the page first, then ask me again.';
+
+/** Shown instead of an answer when no AI is on, so the selected words went nowhere. */
+export const NO_AI_SELECTION_MESSAGE = 'I need an AI to explain this. You can turn one on in Kindly Ghost settings.';
+
 /** Said after an answer that points at a part of the page with no label to quote, such as a message box. */
 export const MARKED_ON_PAGE = 'I marked it on the page.';
 
@@ -149,7 +203,7 @@ export function lookForLabel(label: string): string {
 // Ask by voice (task 23.2)
 
 /** Shown while the microphone records. */
-export const LISTENING_MESSAGE = 'I\'m listening. Say your question, then press "I\'m done".';
+export const LISTENING_MESSAGE = "I'm listening.";
 
 /** Shown after the recording, while the words are written down. */
 export const WRITING_MESSAGE = "I'm writing down what you said.";
@@ -226,3 +280,53 @@ export function pressToReach(shortcut: string): string {
  * <brand> is replaced with the brand's name, in each place it appears.
  */
 export const BRAND_LOGIN_WARNING = 'This page uses the <brand> name, but the address might be fake. Close it and type the address yourself.';
+
+/**
+ * The rule-based Scam_Warnings (task 27.8). Each names what looks unsafe first, and ends with what to do.
+ * <method> in the payment warning becomes the way to pay that the page names, such as "gift cards".
+ */
+export const SCAM_PAYMENT_WARNING = 'This page might ask you to pay by <method>. Real shops rarely do. Stop and ask someone you trust.';
+/** The fixed bank sentence, which the wording check accepts in place of a likelihood word. */
+export const BANK_CODE_SENTENCE = 'Your bank will never ask you for this code.';
+export const ONE_TIME_CODE_WARNING = `${BANK_CODE_SENTENCE} This might be a scam. Stop and ask someone you trust.`;
+export const PRESSURE_LANGUAGE_WARNING = 'This page might be trying to rush you. Take your time. Ask someone you trust.';
+
+/** The sentence that each rule-based warning adds to the facts of "Is this safe?" (task 27.8). <method> is filled in as above. */
+export const SAFETY_KNOWN_SIGN_TEXT = {
+  'scam-payment': 'The page asks for payment by <method>.',
+  'one-time-code': 'The page asks you to share a code.',
+  'pressure-language': 'The page pushes you to act fast.',
+} as const;
+
+// The "My details" copy card (task 27.6). The detail's own value is data: it is set with textContent, and it is never read aloud.
+
+/** What each kind of detail is called, after "Your". */
+export const DETAIL_NAMES = {
+  fullName: 'full name',
+  street: 'street address',
+  city: 'town or city',
+  postcode: 'postcode',
+  phone: 'phone number',
+  email: 'email address',
+} as const;
+/** The line before the value of a saved detail, such as "Your postcode:". */
+export function detailLabel(kind: keyof typeof DETAIL_NAMES): string {
+  return `Your ${DETAIL_NAMES[kind]}:`;
+}
+/** What the Copy button says for each kind. This is both its visible label and its accessible name (2.5.3). */
+const COPY_DETAIL_LABELS = {
+  fullName: 'Copy your name',
+  street: 'Copy your street address',
+  city: 'Copy your town or city',
+  postcode: 'Copy your postcode',
+  phone: 'Copy your phone number',
+  email: 'Copy your email address',
+} as const;
+/** The label of the button that copies a detail, such as "Copy your postcode". It has no separate aria-label. */
+export function copyDetailLabel(kind: keyof typeof DETAIL_NAMES): string {
+  return COPY_DETAIL_LABELS[kind];
+}
+/** Shown when the copy worked. */
+export const DETAIL_COPIED_MESSAGE = 'Copied it.';
+/** Shown when copying a detail did not work. */
+export const DETAIL_COPY_FAILED_MESSAGE = "I couldn't copy it. You can type it yourself.";

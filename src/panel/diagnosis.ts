@@ -3,8 +3,17 @@
 // Chrome lets it call `LanguageModel`. The words are in ./text.ts. The addresses below are not prose.
 import { MIN_CHROME_MAJOR, chooseReading, chromeMajor, readBoth, type AvailabilityReading, type OptionsChoice, type Readings, type VersionSource } from '../helper/prompt-api.ts';
 
-/** The two Chrome settings pages that the community instructions name (see docs/on-device-ai.md). Shown as text to copy. */
-export const FLAG_ADDRESSES = ['chrome://flags/#optimization-guide-on-device-model', 'chrome://flags/#prompt-api-for-gemini-nano'] as const;
+/**
+ * The two Chrome settings pages for the settings that the user's own Chrome lists (task 27.9; see
+ * docs/on-device-ai.md): "Prompt API" and "Enable optimization guide debug logs". Shown as text to copy.
+ */
+export const FLAG_ADDRESSES = ['chrome://flags/#prompt-api', 'chrome://flags/#optimization-guide-debug-logs'] as const;
+
+/**
+ * For a computer that belongs to work or school (task 27.9): Chrome's policy page, and the name of the
+ * policy that turns the local model off when its value is 1. Shown as text to copy.
+ */
+export const POLICY_ADDRESSES = ['chrome://policy', 'GenAILocalFoundationalModelSettings'] as const;
 
 /** The raw names in the "Details" box. They are what a helper searches for, so they are not plain words. */
 export const DETAILS_LABELS = {

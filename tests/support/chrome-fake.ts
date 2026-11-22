@@ -142,6 +142,29 @@ export class FakeCommands {
   }
 }
 
+/** chrome.contextMenus. Like Chrome, create() throws for an id that exists, and remove() of a missing id is not an error here. */
+export class FakeContextMenus {
+  /** The menu items now, by id, as they were created. */
+  readonly items = new Map<string, chrome.contextMenus.CreateProperties>();
+  /** Every create() call that worked, in order, by id. */
+  readonly created: string[] = [];
+  /** Fired by a test that plays a click on a menu item. */
+  readonly onClicked = new FakeEvent<[chrome.contextMenus.OnClickData, chrome.tabs.Tab | undefined]>();
+
+  create(properties: chrome.contextMenus.CreateProperties, callback?: () => void): void {
+    const id = String(properties.id);
+    if (this.items.has(id)) throw new Error(`Cannot create item with duplicate id ${id}`);
+    this.items.set(id, copy(properties) as chrome.contextMenus.CreateProperties);
+    this.created.push(id);
+    callback?.();
+  }
+
+  remove(id: string, callback?: () => void): void {
+    this.items.delete(id);
+    callback?.();
+  }
+}
+
 /** The toolbar button. */
 export class FakeAction {
   /** Fired by a test that plays a click on the toolbar button. */
@@ -213,7 +236,17 @@ export class FakeTabs {
   readonly sent: { tabId: number; message: unknown }[] = [];
   /** Tabs with no content script, so sendMessage() rejects as it does in Chrome. */
   readonly silent = new Set<number>();
+  /** The address of every tab that code opened with create(), in order. */
+  readonly created: (string | undefined)[] = [];
   private readonly tabs = new Map<number, chrome.tabs.Tab>();
+
+  /** Opens a tab with the address, as chrome.tabs.create() does, in window 1. */
+  async create(properties: { url?: string }): Promise<chrome.tabs.Tab> {
+    this.created.push(properties.url);
+    const id = 1_000 + this.created.length;
+    this.open({ id, windowId: 1, url: properties.url });
+    return this.peek(id);
+  }
 
   open({ id, windowId, url, active = true }: TabOptions): void {
     const index = [...this.tabs.values()].filter((tab) => tab.windowId === windowId).length;
@@ -319,6 +352,7 @@ export interface ChromeFake {
   runtime: FakeRuntime;
   action: FakeAction;
   commands: FakeCommands;
+  contextMenus: FakeContextMenus;
   tabs: FakeTabs;
   windows: FakeWindows;
   scripting: FakeScripting;
@@ -337,6 +371,7 @@ export function installChromeFake(): ChromeFake {
     runtime: new FakeRuntime(),
     action: new FakeAction(),
     commands: new FakeCommands(),
+    contextMenus: new FakeContextMenus(),
     tabs,
     windows: new FakeWindows(),
     scripting: new FakeScripting(tabs),

@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  A made-up bank page where the reader types a one-time code into the page, for the end-to-end
+  tests (task 27.8). It must stay quiet: it asks the reader to enter the code here and tells the
+  reader never to share it. The bank takes no real codes: the form sends nothing.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Check it is you - Larkspur Bank</title>
+    <style>
+      body { margin: 0; font: 18px/1.4 Arial, sans-serif; color: #1f2933; background: #eef2f6; }
+      main { max-width: 520px; margin: 48px auto; padding: 24px; background: #fff; border: 1px solid #cbd2d9; }
+      h1 { margin: 0 0 12px; font-size: 26px; }
+      label { display: block; margin: 16px 0 6px; }
+      input { font: inherit; padding: 8px; width: 10em; }
+      button { font: inherit; margin-top: 16px; padding: 10px 18px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Check it is you</h1>
+      <p>We sent a text message with a 6-digit code to your phone. Enter the code below to carry on.</p>
+      <p>Never share this code with anyone. Our staff will never ask you for it.</p>
+      <form action="#" onsubmit="return false">
+        <label for="code">Security code</label>
+        <input id="code" name="code" autocomplete="one-time-code" inputmode="numeric">
+        <button type="submit">Continue</button>
+      </form>
+    </main>
+  </body>
+</html>

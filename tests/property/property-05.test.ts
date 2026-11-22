@@ -12,7 +12,7 @@
 // (task 23.3) holds only the shown answer text and fixed words.
 // jsdom does no layout, so check-visibility.ts stands in for checkVisibility().
 import fc from 'fast-check';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildCloudRequest, buildTranscribeRequest } from '../../src/helper/cloud.ts';
 import { buildSpeechRequest, speechText } from '../../src/helper/cloud-request.ts';
 import { TRANSCRIBE_INSTRUCTIONS } from '../../src/helper/text.ts';
@@ -20,12 +20,21 @@ import { helperPrompt, outlineJson } from '../../src/helper/prompt.ts';
 import { REDACTED_TEXT, SPEECH_MAX_CHARS } from '../../src/shared/constants.ts';
 import { redactNumbers } from '../../src/shared/redact.ts';
 import type { HelpTask } from '../../src/shared/types.ts';
+import type { HelpRequestMessage } from '../../src/shared/messages.ts';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
+import { AnswerCache } from '../../src/background/answer-cache.ts';
 import { buildOutline } from '../../src/watcher/outline.ts';
+import { installChromeFake } from '../support/chrome-fake.ts';
 import { installCheckVisibility } from '../support/check-visibility.ts';
 import { pageOutline } from '../support/page-outline.ts';
 
 const PAGE_RUNS = { numRuns: 20 };
+/** Contact details that no request may hold (task 27.4). */
+const CAREGIVER = { email: 'caregiver.zq@example.net', phone: '+44 7700 900123' };
 const TASKS: readonly HelpTask[] = ['summary', 'steps'];
+/** One marker in each of the User's own details (task 27.6). No request, key, log, or message may hold one, except the one my-details reply. */
+const MY_DETAILS = { fullName: 'zqdetailnamex', street: 'zqdetailstreetx', city: 'zqdetailcityx', postcode: 'ZQ9 9ZQ', phone: '+44 7700 900741', email: 'zqdetail.mail@example.net' };
+const DETAIL_MARKERS = Object.values(MY_DETAILS);
 
 // ---------------------------------------------------------------------------------------------
 // Numbers and words
@@ -246,6 +255,26 @@ describe('Feature: kindly-ghost, Property 5: Redaction', () => {
         for (const value of [...markers, ...page.texts.map((entry) => entry.number)]) expect(body).not.toContain(value);
         expect(body).toContain(REDACTED_TEXT);
         expect(JSON.parse(json)).toEqual(JSON.parse(raw));
+        // The selection request (task 27.5) holds the selected words once, with the page's numbers hidden,
+        // and no field value, contact detail, or "My details" text.
+        const picked = { question: 'What does this mean?', history: [], selection: page.texts.map((entry) => entry.text).join(' ') };
+        const selected = buildCloudRequest('question', outline, picked);
+        const selectedBody = JSON.stringify(selected);
+        expect(selected.contents[0].parts[0].text.replace(json, '')).toBe(helperPrompt('question', empty, picked).replace(outlineJson(empty), ''));
+        for (const value of [...markers, ...page.texts.map((entry) => entry.number), CAREGIVER.email, CAREGIVER.phone, 'My details']) expect(selectedBody).not.toContain(value);
+        expect(selectedBody).toContain(REDACTED_TEXT);
+        // The safety request (task 27.4) holds the outline JSON once, the five facts, and fixed words:
+        // no field value, no contact detail, no "My details" text, and the page's numbers stay hidden.
+        const facts = { host: 'example.com', lookalikeBrand: 'PayPal', techSupportScore: 4, brandLoginMismatch: false, knownSigns: [] };
+        const safe = buildCloudRequest('safety', outline, { question: '', history: [], facts });
+        const safeText = safe.contents[0].parts[0].text;
+        expect(safeText.split(json)).toHaveLength(2);
+        expect(safeText.replace(json, '')).toBe(helperPrompt('safety', empty, { question: '', history: [], facts }).replace(outlineJson(empty), ''));
+        const safeBody = JSON.stringify(safe);
+        for (const value of [...markers, ...page.texts.map((entry) => entry.number), CAREGIVER.email, CAREGIVER.phone, 'My details']) expect(safeBody).not.toContain(value);
+        // Even a fact that holds a number or a caregiver detail is cleaned before it is sent.
+        const dirty = buildCloudRequest('safety', outline, { question: '', history: [], facts: { ...facts, knownSigns: [`Pay to ${page.texts[0]?.number ?? ''}`] } });
+        for (const value of page.texts.map((entry) => entry.number)) expect(JSON.stringify(dirty)).not.toContain(value);
         // The transcription request (task 23.2) is built from the audio alone, so no page text can reach it.
         const voice = JSON.stringify(buildTranscribeRequest('UklGRg==', 'audio/webm'));
         for (const value of [json, ...markers, ...page.texts.map((entry) => entry.number)]) expect(voice).not.toContain(value);
@@ -255,6 +284,68 @@ describe('Feature: kindly-ghost, Property 5: Redaction', () => {
       }),
       PAGE_RUNS,
     );
+  });
+
+  it('a marker in every one of "My details" is in no outline, request, cache key, log, or message but the one my-details reply (task 27.6)', async () => {
+    const fake = installChromeFake();
+    const logs = ['log', 'info', 'warn', 'error', 'debug'].map((name) => vi.spyOn(console, name as 'log').mockImplementation(() => undefined));
+    try {
+      vi.resetModules();
+      await import('../../src/background/index.ts');
+      await fake.storage.local.set({ settings: { ...DEFAULT_SETTINGS, myDetails: MY_DETAILS } });
+      await fake.storage.session.set({ tabs: { 7: { pageKey: 'https://example.com/form', typing: false, bubbleShown: true, consentPageKey: null, guiding: false, errorPrints: [], formSent: false } } });
+      fake.tabs.open({ id: 7, windowId: 1, url: 'https://example.com/form', active: true });
+      const sender = { id: fake.runtime.id, frameId: 0, url: 'https://example.com/form', tab: { id: 7 } as chrome.tabs.Tab };
+      const replies: unknown[] = [];
+      const send = async (message: unknown): Promise<void> => void replies.push(await fake.runtime.sendMessage(message, sender));
+
+      await fc.assert(
+        fc.asyncProperty(pageArb, async (page) => {
+          buildPage(page);
+          const outline = buildOutline(document);
+          const requests: HelpRequestMessage[] = [
+            { type: 'help-request', requestId: 'a', pageKey: 'https://example.com/form', outline, task: 'summary', reason: 'summon' },
+            { type: 'help-request', requestId: 'b', pageKey: 'https://example.com/form', outline, task: 'steps' },
+            { type: 'help-request', requestId: 'c', pageKey: 'https://example.com/form', outline, task: 'question', question: 'Where do I type my postcode?', history: [{ question: 'Hi', answer: 'Hello.' }], selection: 'Postcode' },
+            { type: 'help-request', requestId: 'd', pageKey: 'https://example.com/form', outline, task: 'safety', reason: 'help-bubble', facts: { host: 'example.com', lookalikeBrand: null, techSupportScore: 0, brandLoginMismatch: false, knownSigns: [] } },
+          ];
+          // The Page_Outline, and every request built from it, the Gemini bodies included.
+          const built = [JSON.stringify(outline), outlineJson(outline), JSON.stringify(buildTranscribeRequest('UklGRg==', 'audio/webm')), JSON.stringify(buildSpeechRequest('This page is for signing in.'))];
+          for (const request of requests) {
+            built.push(JSON.stringify(request));
+            if (request.task === 'summary' || request.task === 'steps') built.push(JSON.stringify(buildCloudRequest(request.task, outline)));
+            if (request.task === 'question') built.push(JSON.stringify(buildCloudRequest('question', outline, { question: request.question, history: request.history, selection: request.selection })));
+          }
+          // The cache keys of those requests.
+          const cache = new AnswerCache();
+          for (const request of requests) cache.set(7, request, 'on-device', { type: 'help-result', requestId: request.requestId, ok: true, task: 'steps', steps: [], answeredBy: 'on-device' });
+          built.push(JSON.stringify([...(cache as unknown as { entries: Map<string, unknown> }).entries.keys()]));
+          for (const text of built) for (const value of DETAIL_MARKERS) expect(text).not.toContain(value);
+          // The worker's replies to the same requests, and to a page start.
+          replies.length = 0;
+          await send({ type: 'page-start', pageKey: 'https://example.com/form', domain: 'example.com' });
+          for (const request of requests) await send(request);
+          await send({ type: 'contacts' });
+          for (const reply of replies) for (const value of DETAIL_MARKERS) expect(JSON.stringify(reply) ?? '').not.toContain(value);
+        }),
+        { numRuns: 3 },
+      );
+
+      // A settings change reaches every tab, and no message it sends holds a marker.
+      await fake.storage.local.set({ settings: { ...DEFAULT_SETTINGS, myDetails: MY_DETAILS, offerBudget: 7 } });
+      await vi.waitFor(() => expect(fake.tabs.sent.some(({ message }) => (message as { type?: string }).type === 'settings-changed')).toBe(true));
+      for (const { message } of fake.tabs.sent) for (const value of DETAIL_MARKERS) expect(JSON.stringify(message)).not.toContain(value);
+
+      // The one reply that holds a detail is the my-details reply, and it holds only the one asked for.
+      await send({ type: 'watch-event', kind: 'bubble', pageKey: 'https://example.com/form', shown: true });   // the User is being helped
+      replies.length = 0;
+      await send({ type: 'my-details', kind: 'postcode' });
+      expect(replies).toEqual([MY_DETAILS.postcode]);
+      for (const output of logs.flatMap((spy) => spy.mock.calls)) for (const value of DETAIL_MARKERS) expect(JSON.stringify(output)).not.toContain(value);
+    } finally {
+      for (const spy of logs) spy.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('a transcription request holds only the fixed instructions and the audio (task 23.2)', () => {

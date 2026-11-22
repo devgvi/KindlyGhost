@@ -2,9 +2,10 @@
 // build, so locators can tell which control in the open shadow root has focus. The User uses only
 // Tab, Enter, Esc, and the Summon shortcut. The offer never takes focus, the shortcut moves focus
 // to it, and focus goes back to the Page element that had it when the bubble closes.
+// A second test covers the small Ghost button in the corner (task 27.1).
 // Criteria: 3.10, 14.2, 14.8, 14.13, 16.12.
 import { ERROR_SETTLE_MS } from '../../src/shared/constants.ts';
-import { ASK_LABEL, BUTTON_LABELS, OFFER_MESSAGE } from '../../src/ui/text.ts';
+import { ASK_LABEL, BUTTON_LABELS, CORNER_BUTTON_NAME, OFFER_MESSAGE } from '../../src/ui/text.ts';
 import { expect, test } from './fixtures.ts';
 import { AXE_EXTENSION_DIR } from './global-setup.ts';
 import { openForm, openPanel, pressSummonShortcut } from './ghost-flow.ts';
@@ -43,7 +44,7 @@ test('the User goes through the offer, the summary, and Show_Me_Mode with keys o
   await expect(tab.getByRole('button', { name: BUTTON_LABELS.accept })).toBeFocused();
 
   // Enter accepts, and the Page_Summary comes with its question group and its buttons in the Tab
-  // order (task 24.10, 26.1): the box, Send, "Ask someone I trust", then the Next_Step_Button.
+  // order (task 24.10, 26.1): the box, Send, "Is this safe?" (task 27.4), "Ask someone I trust", then the Next_Step_Button.
   await tab.keyboard.press('Enter');
   const next = tab.getByRole('button', { name: BUTTON_LABELS.next });
   await expect(next).toBeVisible({ timeout: 15_000 });
@@ -54,6 +55,8 @@ test('the User goes through the offer, the summary, and Show_Me_Mode with keys o
   await expect(box).toBeFocused();
   await tab.keyboard.press('Tab');
   await expect(tab.getByRole('button', { name: BUTTON_LABELS.send, exact: true })).toBeFocused();
+  await tab.keyboard.press('Tab');
+  await expect(tab.getByRole('button', { name: BUTTON_LABELS.safe, exact: true })).toBeFocused();
   await tab.keyboard.press('Tab');
   await expect(tab.getByRole('button', { name: BUTTON_LABELS.askSomeone })).toBeFocused();
   await tab.keyboard.press('Tab');
@@ -67,4 +70,44 @@ test('the User goes through the offer, the summary, and Show_Me_Mode with keys o
   await tab.keyboard.press('Escape');
   await expect(tab.getByRole('button', { name: BUTTON_LABELS.stop })).toBeHidden();
   await expect(errorSummary).toBeFocused();
+});
+
+test('Tab reaches the corner button last, Enter and Space press it, focus goes into the bubble, and Esc brings focus back to it', async ({
+  context,
+  page,
+  extensionId,
+  fixtureOrigin,
+}) => {
+  await openPanel(page, extensionId);
+  const tab = await openForm(context, fixtureOrigin);
+  const corner = tab.getByRole('button', { name: CORNER_BUTTON_NAME });
+  await expect(corner).toBeVisible({ timeout: 15_000 });
+
+  // It is the last focusable part of the Ghost_UI, and it comes after every control of the Page.
+  expect(
+    await corner.evaluate((node) => {
+      const stops = [...(node.getRootNode() as ShadowRoot).querySelectorAll('button, input, a[href], [tabindex]')];
+      return stops.at(-1) === node;
+    }),
+  ).toBe(true);
+  await tab.locator('#continue').focus();
+  for (let count = 0; count < 10 && !(await corner.evaluate((node) => (node.getRootNode() as ShadowRoot).activeElement === node)); count++) {
+    await tab.keyboard.press('Tab');
+  }
+  await expect(corner).toBeFocused();
+
+  // Enter presses it. Focus goes into the bubble, and the button hides while the bubble is shown.
+  const inBubble = (): Promise<boolean> => tab.evaluate(() => (document.querySelector('html > div[popover]')?.shadowRoot?.activeElement?.closest('.bubble') ?? null) !== null);
+  await tab.keyboard.press('Enter');
+  await expect(tab.getByRole('button', { name: BUTTON_LABELS.next })).toBeVisible({ timeout: 15_000 });
+  await expect(corner).toBeHidden();
+  expect(await inBubble()).toBe(true);
+
+  // Esc closes the bubble, and focus goes back to the button (14.13). Space presses it again.
+  await tab.keyboard.press('Escape');
+  await expect(tab.getByRole('button', { name: BUTTON_LABELS.next })).toBeHidden();
+  await expect(corner).toBeFocused();
+  await tab.keyboard.press(' ');
+  await expect(tab.getByRole('button', { name: BUTTON_LABELS.next })).toBeVisible({ timeout: 15_000 });
+  expect(await inBubble()).toBe(true);
 });

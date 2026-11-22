@@ -33,6 +33,11 @@ export const NARRATION: readonly SceneNarration[] = [
     narration: 'This is Kindly Ghost, a calm helper for people who find websites hard.',
   },
   {
+    scene: 'Always there',
+    caption: 'The Ghost waits in the corner of the page. Click it, and the Ghost says hello.',
+    narration: 'The Ghost waits in the corner of every page. Click it, and it says hello.',
+  },
+  {
     scene: 'Stuck on a form',
     caption: 'When you get stuck, the Ghost offers to help. It says what the page wants, then points to each box.',
     narration: 'Margaret is stuck on a form. The Ghost notices, and offers help once, calmly.',
@@ -46,6 +51,16 @@ export const NARRATION: readonly SceneNarration[] = [
     scene: 'Ask the Ghost',
     caption: 'Ask a question, and the Ghost points to the answer.',
     narration: 'Margaret types a question. The Ghost answers, and points to the postcode box.',
+  },
+  {
+    scene: 'My details',
+    caption: 'Save your postcode once. The Ghost shows it on the right step. Press "Copy your postcode", then paste it yourself.',
+    narration: 'The Ghost shows your saved postcode. You copy it, then paste it yourself.',
+  },
+  {
+    scene: 'Ask the Ghost about this',
+    caption: 'Select words that are hard to read, then ask the Ghost. It explains them in plain words.',
+    narration: 'Select words you find hard, and ask the Ghost. It explains them in plain words.',
   },
   {
     scene: 'Careful with passwords and cards',
@@ -71,6 +86,11 @@ export const NARRATION: readonly SceneNarration[] = [
     scene: 'The real PayPal',
     caption: 'A real address. No warning.',
     narration: 'This is the real paypal.com address. The Ghost stays quiet.',
+  },
+  {
+    scene: 'Is this safe?',
+    caption: 'Not sure about a message? Press "Is this safe?" The Ghost shows the signs, with words from the message. Then it helps you ask someone you trust.',
+    narration: 'This email asks for gift cards. The Ghost says it looks like a scam, and shows why.',
   },
   {
     scene: 'Settings',

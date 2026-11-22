@@ -4,7 +4,7 @@
 // (3.6). A tab with no content script to answer first gets one injected. A tab that refuses it,
 // such as a chrome:// page or the Chrome Web Store, is a Restricted_Page, and the
 // restricted.html popup says the Ghost can't help there.
-import type { SummonMessage, SummonReply } from '../shared/messages.ts';
+import type { ExplainSelectionMessage, GetSelectionMessage, SummonMessage, SummonReply } from '../shared/messages.ts';
 import { saveSummon } from './governor-host.ts';
 
 /** The popup page for a Restricted_Page, relative to the extension root. */
@@ -19,29 +19,48 @@ function isSummonReply(reply: unknown): reply is SummonReply {
   return typeof summoned === 'boolean' && typeof pageKey === 'string';
 }
 
+/** The outcome of deliverToTab(): the tab's reply, or that no content script could be reached. */
+export type Delivery = { reached: true; reply: unknown } | { reached: false };
+
+/**
+ * Sends a message to the tab's top frame. A tab with no content script to answer first gets one
+ * injected. A tab that refuses it is a Restricted_Page: the restricted.html popup opens, and the
+ * result says that the tab was not reached.
+ */
+export async function deliverToTab(tab: chrome.tabs.Tab | undefined, message: SummonMessage | ExplainSelectionMessage | GetSelectionMessage): Promise<Delivery> {
+  if (tab?.id === undefined) {
+    await showRestricted(tab);
+    return { reached: false };
+  }
+  const tabId = tab.id;
+  const send = (): Promise<unknown> => chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
+  try {
+    return { reached: true, reply: await send() };
+  } catch {
+    // A tab that was open before the extension was installed, updated, or reloaded has no
+    // content script yet, so it gets one now. A Restricted_Page refuses it.
+    try {
+      await injectContentScript(tabId);
+      return { reached: true, reply: await sendWhenReady(send) };
+    } catch {
+      await showRestricted(tab);
+      return { reached: false };
+    }
+  }
+}
+
 /**
  * Summons the Ghost in the tab. When the tab answers that it opened a Speech_Bubble, the Summon
  * is saved, so the Page's earlier Struggle_Signals stop counting (1.10). A shortcut press that
  * only moved focus to a shown offer or warning saves nothing (14.8).
  */
 export async function summonTab(tab: chrome.tabs.Tab | undefined, source: SummonMessage['source']): Promise<void> {
-  if (tab?.id === undefined) return showRestricted(tab);
-  const tabId = tab.id;
-  const message: SummonMessage = { type: 'summon', source };
-  const send = (): Promise<unknown> => chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
-  let reply: unknown;
-  try {
-    reply = await send();
-  } catch {
-    // A tab that was open before the extension was installed, updated, or reloaded has no
-    // content script yet, so it gets one now. A Restricted_Page refuses it.
-    try {
-      await injectContentScript(tabId);
-      reply = await sendWhenReady(send);
-    } catch {
-      return showRestricted(tab);
-    }
-  }
+  const sent = await deliverToTab(tab, { type: 'summon', source });
+  if (sent.reached) await saveIfSummoned(sent.reply);
+}
+
+/** Saves the Summon when the reply says that a Speech_Bubble opened. */
+export async function saveIfSummoned(reply: unknown): Promise<void> {
   if (isSummonReply(reply) && reply.summoned) await saveSummon(reply.pageKey);
 }
 

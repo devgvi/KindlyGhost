@@ -33,6 +33,16 @@ function press(id: string, at: number, button = 0): void {
   dispatchTrusted(byId(id), pointerdown(button));
 }
 
+/** Lets the next animation frame run, when a press on plain text checks for a selection. */
+function nextFrame(): void {
+  vi.advanceTimersByTime(50);
+}
+
+/** Selects all the words in #id, as the browser does after a double or triple click on them. */
+function select(id: string): void {
+  window.getSelection()?.selectAllChildren(byId(id));
+}
+
 let rageClicks: number[];                        // the time of each Rage_Click the detector reports
 let watcher: EventWatcher;
 
@@ -45,6 +55,7 @@ beforeEach(() => {
 
 afterEach(() => {
   watcher.stop();
+  window.getSelection()?.removeAllRanges();
   vi.useRealTimers();
 });
 
@@ -89,6 +100,7 @@ describe('Rage_Click', () => {
     press('text', 400);
     press('pay', 500);                           // a Rage_Click on the button
     press('text', 600);                          // a Rage_Click on text that is not part of a control
+    nextFrame();                                 // which is reported after the next animation frame
     expect(rageClicks).toEqual([T0 + 500, T0 + 600]);
   });
 
@@ -107,5 +119,51 @@ describe('Rage_Click', () => {
     press('back', 100);
     press('back', -3_600_000);
     expect(rageClicks).toEqual([]);
+  });
+
+  it('records no signal for three presses on plain text that leave a selection, as a triple click does', () => {
+    press('text', 0);
+    press('text', 100);
+    select('text');                              // the browser selects the words as the second press ends
+    press('text', 200);
+    nextFrame();
+    expect(rageClicks).toEqual([]);
+  });
+
+  it('records no signal for a double click that selects a word, and none for a selection that comes after the third press', () => {
+    press('text', 0);
+    select('text');
+    press('text', 100);
+    nextFrame();
+    expect(rageClicks).toEqual([]);
+    window.getSelection()?.removeAllRanges();
+    press('text', 200);                          // no selection yet when the third press is seen
+    select('text');                              // the browser makes it before the next frame
+    nextFrame();
+    expect(rageClicks).toEqual([]);
+  });
+
+  it('records a signal for three presses on a button, even with a selection in the document', () => {
+    select('text');
+    press('back', 0);
+    press('back', 100);
+    press('back', 200);
+    expect(rageClicks).toEqual([T0 + 200]);
+  });
+
+  it('records a signal for three presses on plain text that leave no selection, once the next frame has passed', () => {
+    press('text', 0);
+    press('text', 100);
+    press('text', 200);
+    expect(rageClicks).toEqual([]);
+    nextFrame();
+    expect(rageClicks).toEqual([T0 + 200]);
+  });
+
+  it('records one signal for five presses on a disabled button, with a selection in the document', () => {
+    select('text');
+    for (const at of [0, 100, 200, 300, 400]) press('pay', at);
+    nextFrame();
+    expect(rageClicks).toEqual([T0 + 200]);
   });
 });

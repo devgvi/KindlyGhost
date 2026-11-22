@@ -36,6 +36,14 @@ export function textSizeCss(textSize: number): string {
 }
 
 /**
+ * The selector that hides the corner button while the bubble is shown, which it is for an offer, a
+ * Scam_Warning card, and every other text (task 27.1). It is a CSS rule, so the button is gone as
+ * soon as the bubble's `hidden` changes, and focus can go back to the button in the same step.
+ * The unit test checks which states match it.
+ */
+export const CORNER_HIDDEN_SELECTOR = '.bubble:not([hidden]) ~ .corner';
+
+/**
  * The overlay's rules. Rules for :host that are marked !important come from inside the shadow
  * root, so they win over every rule and inline style that the Page sets on the host, also after
  * the host moves into a Page's dialog, where rules such as `dialog > *` match it.
@@ -91,6 +99,55 @@ export const OVERLAY_CSS = `
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* The small Ghost button in a corner of the Page (task 27.1): 3em square, so it grows with Text_Size,
+   16 px from the edges and inside the safe areas. Opaque, with a 2 px border, no glow, no shadow, and
+   no animation. It comes after the bubble in the DOM, so it is the last Tab stop, and it hides while
+   the bubble is shown (which holds an offer, a Scam_Warning card, or any other text), in full screen
+   (overlay.ts sets hidden), and when printing. Only the button takes the pointer. */
+.corner {
+  position: absolute;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  width: 3em;
+  height: 3em;
+  min-width: 3em;
+  min-height: 3em;
+  margin: 0;
+  padding: 0.25em;
+  border: 2px solid ${UI_COLORS.border};
+  border-radius: 0.75em;
+  background: ${UI_COLORS.background};
+  box-shadow: none;
+  filter: none;
+  animation: none;
+  transition: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.corner.bottom-right {
+  right: calc(16px + env(safe-area-inset-right, 0px));
+}
+.corner.bottom-left {
+  left: calc(16px + env(safe-area-inset-left, 0px));
+}
+.corner > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.corner:focus-visible {
+  outline: max(2px, 0.15em) solid ${UI_COLORS.focus};
+  outline-offset: 0.15em;
+}
+${CORNER_HIDDEN_SELECTOR} {
+  display: none !important;
+}
+@media print {
+  .corner {
+    display: none !important;
+  }
 }
 
 /* Opaque, with no glow, shadow, or blur. It grows with its text and scrolls inside only above its
@@ -192,6 +249,17 @@ export const OVERLAY_CSS = `
   font-size: 0.85em;
   color: ${UI_COLORS.border};
 }
+.verdict {
+  font-weight: bold;
+}
+/* The signs of the "Is this safe?" check: a plain list, each sign then the page's own words in quotes. */
+.signs {
+  margin: 0 0 0.35em;
+  padding: 0 0 0 1.3em;
+}
+.signs li {
+  margin: 0 0 0.25em;
+}
 .card-actions {
   display: flex;
   flex-wrap: wrap;
@@ -239,6 +307,29 @@ button, input, select, textarea {
 }
 .main + .lower > .actions:first-child {
   margin-top: 0;
+}
+/* The microphone button (task 27.7): at least 44 px square at the smallest Text_Size, and bigger with
+   Text_Size, as its size is in em. An inline icon in the text's color, then the visible label, a 2 px
+   border at 3:1 contrast, and the focus outline of every control. No animation. */
+.talk, .mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  box-sizing: border-box;
+  min-width: 2.5em;
+  min-height: 2.5em;
+  padding: 0.2em 0.7em;
+  border: 0.1em solid ${UI_COLORS.border};
+  border-radius: 0.5em;
+  background: ${UI_COLORS.background};
+  animation: none;
+  transition: none;
+}
+.talk > svg, .mic > svg {
+  flex: 0 0 auto;
+  width: 1.3em;
+  height: 1.3em;
 }
 button {
   min-width: 1.5em;

@@ -2,7 +2,7 @@
 // Checks the Caregiver_Panel (src/panel/panel.ts) with the chrome fake. Criteria: 13.1, 13.5, 13.6.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startPanel } from '../../src/panel/panel.ts';
-import { ADD_LABEL, FIELD_LABELS, FIELD_MESSAGES } from '../../src/panel/text.ts';
+import { ADD_LABEL, FIELD_LABELS, FIELD_MESSAGES, MORE_SETTINGS_HINT, MORE_SETTINGS_SUMMARY, SECTION_TITLES } from '../../src/panel/text.ts';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import { installChromeFake, type ChromeFake } from '../support/chrome-fake.ts';
 
@@ -37,8 +37,8 @@ async function stored(): Promise<unknown> {
 }
 
 it('shows each setting with its saved value in a labelled control, and an empty key box (13.1)', () => {
-  // FIELD_LABELS has one label per text box and checkbox; the two AI radio buttons and the "Talk to me" checkbox (task 23.2) come on top.
-  expect(document.querySelectorAll('input')).toHaveLength(Object.keys(FIELD_LABELS).length + 3);
+  // FIELD_LABELS has one label per text box and checkbox; the two AI radio buttons, the "Talk to me" checkbox (task 23.2), and the three Ghost button radio buttons (task 27.1) come on top. cornerGhost has a label here but no input of its own, so that is one less.
+  expect(document.querySelectorAll('input')).toHaveLength(Object.keys(FIELD_LABELS).length + 5);
   expect(control('offerBudget').value).toBe('5');
   expect(control('hesitationMs').value).toBe('45');
   expect(control('name').value).toBe('Sam');
@@ -112,4 +112,46 @@ it('rejects a website with a path, marks it invalid, and saves nothing (17.4)', 
   expect(message?.textContent).toBe(FIELD_MESSAGES.trustedSite);
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(await stored()).toEqual(SAVED);
+});
+
+// Task 27.2: the simple part and the closed "More settings" box.
+const more = (): HTMLDetailsElement => document.getElementById('more-settings') as HTMLDetailsElement;
+
+it('shows the simple sections in order, and keeps the advanced ones in a closed "More settings" box (27.2)', () => {
+  const simple = [...document.querySelectorAll('main > section')].map((node) => node.querySelector('h2')?.textContent);
+  expect(simple).toEqual([SECTION_TITLES.text, SECTION_TITLES.voice, SECTION_TITLES.contacts, SECTION_TITLES.details, SECTION_TITLES.help, SECTION_TITLES.trusted]);
+  expect(document.getElementById('section-voice')?.parentElement?.contains(control('voiceOutput'))).toBe(true);
+  expect(document.getElementById('section-voice')?.parentElement?.contains(document.getElementById('setting-talkToMe'))).toBe(true);
+  expect(more().tagName).toBe('DETAILS');
+  expect(more().open).toBe(false);
+  expect(more().querySelector('summary')?.textContent).toBe(MORE_SETTINGS_SUMMARY);
+  expect(more().querySelector('summary + p')?.textContent).toBe(MORE_SETTINGS_HINT);
+  for (const inside of ['offerBudget', 'hesitationMs', 'abandonMs', 'cloudApiKey', 'localVoiceFallback'] as const) {
+    expect(more().contains(control(inside))).toBe(true);
+  }
+  for (const outside of ['textSize', 'voiceOutput', 'quietMode', 'name'] as const) {
+    expect(more().contains(control(outside))).toBe(false);
+  }
+  expect(more().contains(document.getElementById('try-voice'))).toBe(true);
+  expect(more().contains(document.getElementById('setting-cornerGhost'))).toBe(false);
+});
+
+it('opens "More settings" for a # address inside it, and not for one outside it (27.2)', async () => {
+  window.location.hash = '#setting-textSize';
+  document.body.innerHTML = '<main></main>';
+  await startPanel(document);
+  expect(more().open).toBe(false);
+  window.location.hash = '#setting-cloudApiKey';
+  document.body.innerHTML = '<main></main>';
+  await startPanel(document);
+  expect(more().open).toBe(true);
+  window.location.hash = '';
+});
+
+it('opens "More settings" when a value inside it is rejected, with its message linked (27.2)', async () => {
+  const input = control('offerBudget');
+  expect(more().open).toBe(false);
+  enter(input, '12');
+  await vi.waitFor(() => expect(more().open).toBe(true));
+  expect(document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent).toBe(FIELD_MESSAGES.offerBudget);
 });

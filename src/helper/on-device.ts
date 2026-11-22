@@ -5,7 +5,7 @@
 // worker is one, so the offscreen document is the place that works (docs/on-device-ai.md). If
 // the offscreen document says it has no `LanguageModel`, the worker tries its own, which only
 // helps if a future Chrome adds it to workers (task 24.3).
-import { FALLBACK_RESERVE_MS, HELP_TIMEOUT_MS, OUTLINE_MAX_CHARS } from '../shared/constants.ts';
+import { FALLBACK_RESERVE_MS, HELP_TIMEOUT_MS, OUTLINE_MAX_CHARS, SAFETY_TEXT_MAX_CHARS } from '../shared/constants.ts';
 import { trimOutline } from '../shared/outline-cap.ts';
 import { answerModelRun } from '../offscreen/model-run.ts';
 import type { ModelRunMessage, ModelRunReply, ModelStatusMessage, ModelStatusReply } from '../shared/messages.ts';
@@ -219,7 +219,7 @@ export const onDeviceProvider: ModelProvider = {
   name: 'on-device',
   // An outline built for Gemini, with OUTLINE_MAX_CHARS_CLOUD, is trimmed to fit this model's input (task 23.5).
   run: (task, outline: PageOutline, signal, _onModel, question) =>
-    runOnDevice(task, helperPrompt(task, trimOutline(outline, OUTLINE_MAX_CHARS), question), signal),
+    runOnDevice(task, helperPrompt(task, trimOutline(outline, OUTLINE_MAX_CHARS, task === 'safety' ? SAFETY_TEXT_MAX_CHARS : 0), question), signal),
   // A too-hard answer gets one rewrite request with no page text (task 22.6).
   rewrite: (task, answer, grade, signal) => runOnDevice(task, rewritePrompt(answer, grade), signal),
 };

@@ -13,7 +13,7 @@ import type { CloudProblem, TestHelperMessage, TestHelperReply } from '../shared
 import type { ModelLocation, OnDeviceStatus, Settings } from '../shared/types.ts';
 import { answeredByText, cloudProblemText, isBusy, isKeyProblem } from '../ui/answered-by.ts';
 import { onWindows, type PlatformInfo } from '../ui/caregiver-message.ts';
-import { DETAILS_LABELS, FLAG_ADDRESSES, diagnose, readFacts, type DiagnosisKind, type Facts } from './diagnosis.ts';
+import { DETAILS_LABELS, FLAG_ADDRESSES, POLICY_ADDRESSES, diagnose, readFacts, type DiagnosisKind, type Facts } from './diagnosis.ts';
 import type { Persist } from './panel.ts';
 import {
   CHECK_AGAIN_LABEL,
@@ -34,6 +34,7 @@ import {
   DOWNLOAD_PROGRESS,
   FIELD_LABELS,
   FLAG_EXPLAINER,
+  FLAG_NAMES_NOTE,
   KEY_LINK_TEXT,
   KEY_STATUS,
   MODEL_LABELS,
@@ -64,6 +65,7 @@ import {
   TALK_TO_ME_DENIED,
   TALK_TO_ME_HINT,
   TALK_TO_ME_LABEL,
+  POLICY_NOTE,
   UNAVAILABLE_AFTER,
   UNAVAILABLE_STEPS,
   UNAVAILABLE_SUMMARY,
@@ -212,20 +214,27 @@ function talkToMePart(doc: Document, settings: Settings, status: HTMLElement, pe
   return { part, sync: (cloud) => (input.disabled = !cloud) };
 }
 
-/** Builds the AI helper section from the saved settings. */
-export function aiSection(doc: Document, settings: Settings, status: HTMLElement, savePanel: Persist): HTMLElement {
-  const talk = talkToMePart(doc, settings, status, savePanel);
-  // Each save here also enables or disables "Talk to me", which needs Gemini (task 23.2).
-  const persist: Persist = (change) => {
-    savePanel(change);
-    talk.sync(radios.cloud.checked);
-  };
-  const section = doc.createElement('section');
-  const heading = doc.createElement('h2');
-  heading.textContent = SECTION_TITLES.ai;
-  heading.id = 'section-ai';
-  section.setAttribute('aria-labelledby', heading.id);
+/** What the choice between Gemini and the AI on this computer shows, and the elements that other parts use. */
+export interface ModelChoice {
+  fieldset: HTMLElement;
+  keyField: HTMLElement;
+  dialog: HTMLDialogElement;
+  radios: Record<ModelLocation, HTMLInputElement>;
+}
 
+/**
+ * The two Model_Location radio buttons, the key box with its link, and the Gemini consent dialog
+ * (7.1, 7.4, 7.7, 7.16). The AI helper section and the first-run welcome (task 27.3) both use it.
+ * `prefix` goes in front of every id and the radio group name, so the page can hold two of them.
+ * `labels` can give the radio buttons other words.
+ */
+export function modelChoicePart(
+  doc: Document,
+  settings: Settings,
+  status: HTMLElement,
+  persist: Persist,
+  { prefix = '', labels = MODEL_LABELS, hints = {} }: { prefix?: string; labels?: Readonly<Record<ModelLocation, string>>; hints?: Partial<Readonly<Record<ModelLocation, string>>> } = {},
+): ModelChoice {
   // Model_Location radio buttons.
   const fieldset = doc.createElement('fieldset');
   const legend = doc.createElement('legend');
@@ -235,16 +244,25 @@ export function aiSection(doc: Document, settings: Settings, status: HTMLElement
   for (const location of ['on-device', 'cloud'] as const) {
     const radio = doc.createElement('input');
     radio.type = 'radio';
-    radio.name = 'modelLocation';
+    radio.name = `${prefix}modelLocation`;
     radio.value = location;
-    radio.id = `setting-modelLocation-${location}`;
+    radio.id = `${prefix}setting-modelLocation-${location}`;
     radio.checked = settings.modelLocation === location;
     const label = doc.createElement('label');
     label.htmlFor = radio.id;
-    label.append(radio, MODEL_LABELS[location]);
+    label.append(radio, labels[location]);
     const field = doc.createElement('div');
     field.className = 'field choice';
     field.append(label);
+    const hintText = hints[location];
+    if (hintText) {
+      const hint = doc.createElement('p');
+      hint.id = `${radio.id}-hint`;
+      hint.className = 'hint';
+      hint.textContent = hintText;
+      radio.setAttribute('aria-describedby', hint.id);
+      field.append(hint);
+    }
     fieldset.append(field);
     radios[location] = radio;
   }
@@ -254,7 +272,7 @@ export function aiSection(doc: Document, settings: Settings, status: HTMLElement
   const keyField = doc.createElement('div');
   keyField.className = 'field';
   const keyInput = doc.createElement('input');
-  keyInput.id = 'setting-cloudApiKey';
+  keyInput.id = `${prefix}setting-cloudApiKey`;
   keyInput.name = 'cloudApiKey';
   keyInput.type = 'password';
   keyInput.autocomplete = 'off';
@@ -331,13 +349,13 @@ export function aiSection(doc: Document, settings: Settings, status: HTMLElement
 
   // The Gemini dialog (7.4, 7.16).
   const dialog = doc.createElement('dialog');
-  dialog.setAttribute('aria-labelledby', 'cloud-dialog-title');
-  dialog.setAttribute('aria-describedby', 'cloud-dialog-text');
+  dialog.setAttribute('aria-labelledby', `${prefix}cloud-dialog-title`);
+  dialog.setAttribute('aria-describedby', `${prefix}cloud-dialog-text`);
   const dialogTitle = doc.createElement('h3');
-  dialogTitle.id = 'cloud-dialog-title';
+  dialogTitle.id = `${prefix}cloud-dialog-title`;
   dialogTitle.textContent = CLOUD_DIALOG_TITLE;
   const dialogText = doc.createElement('p');
-  dialogText.id = 'cloud-dialog-text';
+  dialogText.id = `${prefix}cloud-dialog-text`;
   dialogText.textContent = CLOUD_CONSENT_TEXT;
   const confirm = button(doc, CLOUD_CONFIRM_LABEL);
   const cancel = button(doc, CLOUD_CANCEL_LABEL);
@@ -407,6 +425,30 @@ export function aiSection(doc: Document, settings: Settings, status: HTMLElement
   dialog.addEventListener('close', () => {
     focusAfter.focus();
   });
+
+  return { fieldset, keyField, dialog, radios };
+}
+
+/**
+ * Builds the AI helper section from the saved settings. "Talk to me" is returned apart from the
+ * section, so the page can show it with "Read my words out loud" (task 27.2). It still follows
+ * the Gemini choice made in the section.
+ */
+export function aiSection(doc: Document, settings: Settings, status: HTMLElement, savePanel: Persist): { section: HTMLElement; talk: HTMLElement } {
+  const talk = talkToMePart(doc, settings, status, savePanel);
+  // Each save here also enables or disables "Talk to me", which needs Gemini (task 23.2).
+  const persist: Persist = (change) => {
+    savePanel(change);
+    talk.sync(choice.radios.cloud.checked);
+  };
+  const section = doc.createElement('section');
+  const heading = doc.createElement('h2');
+  heading.textContent = SECTION_TITLES.ai;
+  heading.id = 'section-ai';
+  section.setAttribute('aria-labelledby', heading.id);
+
+  const choice = modelChoicePart(doc, settings, status, persist);
+  const { fieldset, keyField, dialog } = choice;
 
   // The On_Device_Status line and the download button (7.8 to 7.10, 7.13).
   const deviceStatus = doc.createElement('p');
@@ -504,9 +546,9 @@ export function aiSection(doc: Document, settings: Settings, status: HTMLElement
     }
   };
 
-  section.append(heading, fieldset, keyField, talk.part, deviceStatus, download, diagnosis.part, dialog, testHelperPart(doc, { step: diagnosis.step, check: refresh, direct }));
+  section.append(heading, fieldset, keyField, deviceStatus, download, diagnosis.part, dialog, testHelperPart(doc, { step: diagnosis.step, check: refresh, direct }));
   void refresh();
-  return section;
+  return { section, talk: talk.part };
 }
 
 /** One line for one `availability()` result in the "Details" box. */
@@ -552,9 +594,10 @@ export function diagnosisStep(kind: DiagnosisKind, facts: Facts): string {
 /**
  * The diagnosis under the status line (task 24.3, 24.5): one next step in plain words, a "Check
  * again" button, and a "Details" box with the raw facts for a helper. When `LanguageModel` is
- * missing it shows the two flag addresses, each with a "Copy" button. When Chrome says
- * "unavailable" it shows numbered steps with the same two addresses inside steps 1 and 2, and
- * "Chrome's stated needs" on a line of its own, never as the cause. `step()` is the step now, or
+ * missing it shows the first flag address with a "Copy it" button. When Chrome says
+ * "unavailable" it shows numbered steps with the two flag addresses inside steps 1 and 3, the
+ * work or school policy note with its two names to copy, and "Chrome's stated needs" on a line of
+ * its own, never as the cause. `step()` is the step now, or
  * "" when the AI is ready.
  */
 function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; show(facts: Facts): void; step(): string } {
@@ -577,7 +620,9 @@ function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; s
   explainer.textContent = FLAG_EXPLAINER;
   const steps = doc.createElement('ol');
   steps.id = 'on-device-unavailable-steps';
-  how.append(howSummary, explainer, steps);
+  const namesNote = doc.createElement('p');
+  namesNote.textContent = FLAG_NAMES_NOTE;
+  how.append(howSummary, explainer, steps, namesNote);
   const items = unavailableSteps().map((text) => {
     const item = doc.createElement('li');
     item.append(text);
@@ -588,11 +633,17 @@ function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; s
   needs.textContent = `${STATED_NEEDS} ${STATED_NEEDS_NOTE}`;
   const stopLine = doc.createElement('p');
   stopLine.textContent = UNAVAILABLE_AFTER;
-  how.hidden = needs.hidden = stopLine.hidden = true;
+  // The work or school note, with the two policy names to copy (task 27.9).
+  const policy = doc.createElement('div');
+  policy.id = 'on-device-policy';
+  const policyNote = doc.createElement('p');
+  policyNote.textContent = POLICY_NOTE;
+  policy.append(policyNote);
+  how.hidden = policy.hidden = needs.hidden = stopLine.hidden = true;
 
   // Chrome blocks links to its own pages from an extension, so each address is text with a "Copy it"
   // button. Each address has its own status, so "Copied it." shows next to the one that was copied.
-  const rows = FLAG_ADDRESSES.map((address, index) => {
+  const copyRow = (address: string, index: number): HTMLElement => {
     const row = doc.createElement('p');
     const code = doc.createElement('code');
     code.textContent = address;
@@ -609,7 +660,9 @@ function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; s
     });
     row.append(code, ' ', copy, ' ', copied);
     return row;
-  });
+  };
+  const rows = FLAG_ADDRESSES.map(copyRow);
+  policy.append(...POLICY_ADDRESSES.map((address, index) => copyRow(address, FLAG_ADDRESSES.length + index)));
 
   const again = button(doc, CHECK_AGAIN_LABEL);
   again.addEventListener('click', check);
@@ -619,7 +672,7 @@ function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; s
   summary.textContent = DETAILS_SUMMARY;
   const lines = doc.createElement('div');
   details.append(summary, lines);
-  part.append(title, stepLine, addresses, after, how, needs, stopLine, again, details);
+  part.append(title, stepLine, addresses, after, how, policy, needs, stopLine, again, details);
   let current = '';
   let previous: DiagnosisKind | undefined;
   return {
@@ -630,17 +683,19 @@ function diagnosisPart(doc: Document, check: () => void): { part: HTMLElement; s
       stepLine.textContent = diagnosisStep(kind, facts);
       const unavailable = kind === 'unavailable';
       addresses.hidden = after.hidden = kind !== 'missing';
-      how.hidden = needs.hidden = stopLine.hidden = !unavailable;
+      how.hidden = policy.hidden = needs.hidden = stopLine.hidden = !unavailable;
       // "Show me how" opens when the case becomes "unavailable". A later check leaves it as the User set it.
       if (unavailable && previous !== 'unavailable') how.open = true;
       previous = kind;
-      // The same two rows move between the list and the "missing" box, so each address shows once.
+      // The first row moves between the list and the "missing" box, so its address shows once.
+      // The second row belongs to "unavailable" only: it is a step there, and "missing" does not use it.
       steps.replaceChildren(...(unavailable ? items : []));
       if (unavailable) {
         items[0]?.append(rows[0] as HTMLElement);
-        items[5]?.append(rows[1] as HTMLElement);
+        items[2]?.append(rows[1] as HTMLElement);
       } else {
-        addresses.append(...rows);
+        addresses.append(rows[0] as HTMLElement);
+        rows[1]?.remove();
       }
       current = kind === 'available' ? '' : stepLine.textContent;
       lines.replaceChildren(

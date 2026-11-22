@@ -4,8 +4,8 @@
 // CONFUSABLES, and LOOKALIKE_ALLOW are snapshots that build scripts write (tasks 14.1, 14.5).
 // Word lists match whole words in any letter case, through matchesWordList() in words.ts.
 // Patterns have no "g" flag; code that needs one makes its own copy.
-import type { CoreWarningType, FieldKind, SignalType } from './types.ts';
-import { BRAND_LOGIN_WARNING } from '../ui/text.ts';
+import type { BuiltWarningType, FieldKind, SignalType } from './types.ts';
+import { BRAND_LOGIN_WARNING, ONE_TIME_CODE_WARNING, PRESSURE_LANGUAGE_WARNING, SCAM_PAYMENT_WARNING } from '../ui/text.ts';
 
 // Struggle detection
 
@@ -80,6 +80,13 @@ export const OUTLINE_MAX_CHARS = 8_000;
  * far more input. The service worker trims to OUTLINE_MAX_CHARS before the on-device AI.
  */
 export const OUTLINE_MAX_CHARS_CLOUD = 24_000;
+
+/**
+ * The most characters of main text in the outline of an "Is this safe?" check (task 27.4). It is
+ * a larger excerpt than other tasks need, so the text of an open email is included, and the
+ * Helper keeps it when it trims the rest of the outline.
+ */
+export const SAFETY_TEXT_MAX_CHARS = 4_000;
 export const SENSITIVE_AUTOCOMPLETE: readonly string[] = [
   'current-password',
   'new-password',
@@ -260,10 +267,13 @@ export const AI_GRADE_LIMIT_QUESTION = 13;
 export const REWRITE_MIN_MS = 3_000;
 /** The least time left in a provider's share for the one evidence retry of a question answer (task 23.9). */
 export const EVIDENCE_RETRY_MIN_MS = 6_000;
-export const ADVICE_SENTENCE: Readonly<Record<CoreWarningType, string>> = {
+export const ADVICE_SENTENCE: Readonly<Record<BuiltWarningType, string>> = {
   'lookalike-site': 'This site might not be the real <brand>, so close it and type the address yourself.',
   'tech-support': 'This page might be a fake warning, so do not call the number and close the tab.',
   'brand-login': 'This sign-in page might not be the real <brand>, so close it and type the address yourself.',
+  'scam-payment': 'This page might ask you to pay by <method>, so stop and ask someone you trust.',
+  'one-time-code': 'This page might ask you to share a code, so stop and ask someone you trust.',
+  'pressure-language': 'This page might be trying to rush you, so take your time and ask someone you trust.',
 };
 export const SAFETY_NOTES: Readonly<Record<NonNullable<FieldKind>, string>> = {
   sensitive: 'Only type this if the address bar shows the website you meant to visit.',
@@ -409,10 +419,13 @@ export const AMBIGUOUS_FALLBACK_SCORE = 5;
 export const AMBIGUOUS_TIMEOUT_MS = 20_000;
 export const WARNING_HOLDBACK_MS = 600_000;
 /** Each Stretch_Warning module adds its own entry. */
-export const WARNING_TEXT: Readonly<Record<CoreWarningType, string>> = {
+export const WARNING_TEXT: Readonly<Record<BuiltWarningType, string>> = {
   'lookalike-site': 'This site might not be the real <brand>. Close it and type the address yourself.',
-  'tech-support': "Real companies don't do this. Don't call the number. Close the tab.",
+  'tech-support': "This page might be a fake computer alert. Real companies don't do this. Close the tab and don't call the number.",
   'brand-login': BRAND_LOGIN_WARNING,
+  'scam-payment': SCAM_PAYMENT_WARNING,
+  'one-time-code': ONE_TIME_CODE_WARNING,
+  'pressure-language': PRESSURE_LANGUAGE_WARNING,
 };
 /** For the checkout-check Stretch_Warning: in dollars, pounds, or euros. Other currencies are not checked. */
 export const LARGE_PAYMENT_LIMIT = 500;
@@ -427,20 +440,33 @@ export const BUBBLE_FONT = 'Verdana, "DejaVu Sans", Arial, sans-serif';
 export const SUMMON_COMMAND = 'summon-ghost';
 /** Option+Shift+H on a Mac, "H for help". The User can change it at chrome://extensions/shortcuts. */
 export const SUMMON_SUGGESTED_KEY = 'Alt+Shift+H';
+/** The command that asks the Ghost about the selected words (task 27.5). Option+Shift+E on a Mac, "E for explain". It uses a modifier key. */
+export const EXPLAIN_COMMAND = 'explain-selection';
+export const EXPLAIN_SUGGESTED_KEY = 'Alt+Shift+E';
+/** The id of the one context-menu item on selected text (task 27.5). */
+export const EXPLAIN_MENU_ID = 'ask-ghost-selection';
+/** The most characters of selected text that go to the AI, after redactNumbers() (task 27.5). */
+export const SELECTION_MAX_CHARS = 1500;
 
 // Ask someone I trust and the Warning_History
 
 export const EMAIL_SUBJECT = 'Can you check a website for me?';
-export const CONCERN_SENTENCE: Readonly<Record<CoreWarningType, string>> = {
+export const CONCERN_SENTENCE: Readonly<Record<BuiltWarningType, string>> = {
   'lookalike-site': 'It might not be the real <brand>.',
   'tech-support': 'It looks like a fake computer warning.',
   'brand-login': 'It might not be the real <brand> sign-in page.',
+  'scam-payment': 'It might be asking me to pay in an unsafe way.',
+  'one-time-code': 'It might be asking me to share a code.',
+  'pressure-language': 'It might be trying to rush me.',
 };
 /** Each Stretch_Warning module adds its own entry. */
-export const WARNING_TYPE_LABELS: Readonly<Record<CoreWarningType, string>> = {
+export const WARNING_TYPE_LABELS: Readonly<Record<BuiltWarningType, string>> = {
   'lookalike-site': 'Possible fake copy of a real site',
   'tech-support': 'Looks like a fake computer warning',
   'brand-login': 'Possible fake sign-in page',
+  'scam-payment': 'Asks for an unsafe kind of payment',
+  'one-time-code': 'Asks you to share a code',
+  'pressure-language': 'Tries to rush you',
 };
 export const WARNING_HISTORY_MAX = 1_000;
 

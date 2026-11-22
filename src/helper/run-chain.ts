@@ -19,7 +19,7 @@ import {
 } from '../shared/constants.ts';
 import type { AnswerNote } from '../shared/messages.ts';
 import type { HelpTask, PageOutline } from '../shared/types.ts';
-import { checkAnswer, tidyAnswer, type AnswerCheck } from './answers.ts';
+import { checkAnswer, tidyAnswer, withSelection, type AnswerCheck } from './answers.ts';
 import { answerRejected } from './cloud-problem.ts';
 import type { AnswerOf, AnyAnswer, ModelProvider, QuestionAnswer, QuestionInput } from './provider.ts';
 import { CANT_FIND } from './text.ts';
@@ -71,19 +71,21 @@ const cantFind = (): QuestionAnswer => ({ answer: CANT_FIND, evidence: '' });
  * request with EVIDENCE_RETRY added, only while EVIDENCE_RETRY_MIN_MS of the provider's time is left (task 23.9).
  * Its answer goes through the same checks. When it has no time, throws, aborts, or fails the
  * evidence check again, the answer is CANT_FIND with no target, so the User never sees an error.
- * Another failed check comes back as that check, so the chain moves on as usual.
+ * Another failed check comes back as that check, so the chain moves on as usual. `checked` is
+ * the outline that the answer is checked against: the outline, with any selected words (task 27.5).
  */
 async function retryEvidence(
   provider: ModelProvider,
   outline: PageOutline,
+  checked: PageOutline,
   question: QuestionInput | undefined,
   stopAt: number,
 ): Promise<AnswerCheck<QuestionAnswer> | { ok: 'unchecked' }> {
   if (stopAt - Date.now() < EVIDENCE_RETRY_MIN_MS) return { ok: 'unchecked' };
   const input: QuestionInput = { ...(question ?? { question: '', history: [] }), retry: 'evidence' };
   try {
-    const raw = await untilDeadline(stopAt, (signal) => provider.run('question', outline, signal, undefined, input, passes('question', outline)));
-    const check = checkAnswer('question', raw, outline);
+    const raw = await untilDeadline(stopAt, (signal) => provider.run('question', outline, signal, undefined, input, passes('question', checked)));
+    const check = checkAnswer('question', raw, checked);
     return !check.ok && check.problem === 'evidence' ? { ok: 'unchecked' } : check;
   } catch {
     return { ok: 'unchecked' };
@@ -97,9 +99,17 @@ function targetsOf(answer: AnyAnswer): string[] {
   return [];
 }
 
+/** The sentences of an answer, whatever its task. */
+function answerTexts(answer: AnyAnswer): string[] {
+  if ('steps' in answer) return answer.steps.map((step) => step.instruction);
+  if ('answer' in answer) return [answer.answer];
+  if ('verdict' in answer) return [answer.summary, ...answer.signs.map(({ sign }) => sign)];
+  return [answer.purpose, answer.wants, answer.extra ?? ''];
+}
+
 /** The labels that the answer quotes in double quote marks. */
 function quotedLabels(answer: AnyAnswer): Set<string> {
-  const texts = 'steps' in answer ? answer.steps.map((step) => step.instruction) : 'answer' in answer ? [answer.answer] : [answer.purpose, answer.wants, answer.extra ?? ''];
+  const texts = answerTexts(answer);
   return new Set(texts.flatMap((text) => Array.from(text.matchAll(/["“]([^"”]+)["”]/g), (match) => match[1] as string)));
 }
 
@@ -126,6 +136,11 @@ function keyNouns(answer: AnyAnswer): string[] {
  * 23.6), and every key noun of the original's evidence (task 23.7).
  */
 export function keepsMeaning(original: AnyAnswer, rewrite: AnyAnswer): boolean {
+  // A safety rewrite keeps the verdict and each sign's quote, in order (task 27.4).
+  if ('verdict' in original) {
+    if (!('verdict' in rewrite) || rewrite.verdict !== original.verdict) return false;
+    if (rewrite.signs.map(({ evidence }) => evidence).join('\n') !== original.signs.map(({ evidence }) => evidence).join('\n')) return false;
+  }
   if (targetsOf(original).join('\n') !== targetsOf(rewrite).join('\n')) return false;
   const kept = quotedLabels(rewrite);
   if (![...quotedLabels(original)].every((label) => kept.has(label))) return false;
@@ -194,6 +209,8 @@ export async function runChain<T extends HelpTask>(
   onError?: (name: ModelProvider['name'], error: unknown) => void,
   question?: QuestionInput,
 ): Promise<ChainAnswer<T> | null> {
+  // The answer checks also take the selected words of a question about a selection (task 27.5).
+  const checked = withSelection(outline, question?.selection);
   for (const [index, provider] of chain.entries()) {
     const local = provider.name === 'local-fallback';
     const now = Date.now();
@@ -202,17 +219,17 @@ export async function runChain<T extends HelpTask>(
     let raw: unknown;
     try {
       // The cloud provider takes the first of its hedged answers that passes these checks (task 23.10).
-      raw = await untilDeadline(stopAt, (signal) => provider.run(task, outline, signal, undefined, question, passes(task, outline)));
+      raw = await untilDeadline(stopAt, (signal) => provider.run(task, outline, signal, undefined, question, passes(task, checked)));
     } catch (error) {
       onError?.(provider.name, error);           // tells the router why, such as the cloud's CloudProblem (22.3)
       continue;                                  // an error or an abort: try the next provider
     }
-    let check = checkAnswer(task, raw, outline);
+    let check = checkAnswer(task, raw, checked);
     // After the checks, an AI answer's sentences start with capitals (task 23.5).
     const tidy = (answer: AnswerOf[T]): AnswerOf[T] => (local ? answer : tidyAnswer(task, answer));
     // A quote not found in the outline gets one retry, and then the plain CANT_FIND (task 23.8).
-    if (!local && !check.ok && check.problem === 'evidence') {
-      const retried = await retryEvidence(provider, outline, question, stopAt);
+    if (task === 'question' && !local && !check.ok && check.problem === 'evidence') {
+      const retried = await retryEvidence(provider, outline, checked, question, stopAt);
       if (retried.ok === 'unchecked') return { answer: cantFind() as AnswerOf[T], provider: provider.name, unchecked: true };
       check = retried as AnswerCheck<AnswerOf[T]>;
     }
@@ -220,7 +237,7 @@ export async function runChain<T extends HelpTask>(
     // An AI answer that is only too hard gets one rewrite, or is kept within AI_GRADE_TOLERANCE
     // (task 22.6). The Local_Fallback is held to PLAIN_GRADE_MAX.
     if (!local && check.problem === 'reading-grade') {
-      const used = await simplify(provider, task, outline, check, stopAt);
+      const used = await simplify(provider, task, checked, check, stopAt);
       if (used !== null) {
         return { answer: tidy(used.answer), provider: provider.name, note: used.note, ...(used.above === true ? { hardGrade: 'kept' as const } : {}) };
       }

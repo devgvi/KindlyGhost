@@ -12,7 +12,7 @@
 // only that element. Like the rest of the Watcher, this file never reads what a field holds.
 import { CONSENT_BUTTON_WORDS, COOKIE_WORDS, OUTLINE_MAX_CHARS, WIDGET_WORDS } from '../shared/constants.ts';
 import { isGhostHost } from '../shared/ghost-host.ts';
-import { capOutline } from '../shared/outline-cap.ts';
+import { capOutline, textExcerpt } from '../shared/outline-cap.ts';
 import { redactNumbers } from '../shared/redact.ts';
 import type { OutlineControl, OutlineField, PageOutline } from '../shared/types.ts';
 import { matchesWordList } from '../shared/words.ts';
@@ -414,6 +414,13 @@ function isInside(element: Element, elements: ReadonlySet<Element>): boolean {
 export interface OutlineOptions {
   /** The most characters of outline JSON: OUTLINE_MAX_CHARS, or OUTLINE_MAX_CHARS_CLOUD when Gemini is chosen. */
   maxChars?: number;
+  /**
+   * The most characters of body text, as JSON, that the outline keeps: the start of the Page's text
+   * in page order, with the last entry cut between words. Unset for most tasks, where body text
+   * only has to fit under maxChars. An "Is this safe?" check sets it to SAFETY_TEXT_MAX_CHARS and
+   * maxChars to OUTLINE_MAX_CHARS_CLOUD, so an open email's text is included (task 27.4).
+   */
+  textMaxChars?: number;
 }
 
 /** The header and navigation parts of a Page, whose buttons and links the outline lists first. */
@@ -458,7 +465,7 @@ function headerFirst<T extends OutlineControl>(items: readonly T[], first: WeakS
  * outline is capped at maxChars by capOutline(): OUTLINE_MAX_CHARS for the on-device AI by
  * default, or OUTLINE_MAX_CHARS_CLOUD when Gemini is chosen.
  */
-export function buildOutline(doc: Document, { maxChars = OUTLINE_MAX_CHARS }: OutlineOptions = {}): PageOutline {
+export function buildOutline(doc: Document, { maxChars = OUTLINE_MAX_CHARS, textMaxChars }: OutlineOptions = {}): PageOutline {
   const selectors = selectorMaker(doc);
   const errors = findFormErrors(doc)
     .map((error) => ({ ...error, text: clean(error.text) }))
@@ -668,6 +675,7 @@ export function buildOutline(doc: Document, { maxChars = OUTLINE_MAX_CHARS }: Ou
     }
   }
   endLine();
+  if (textMaxChars !== undefined) outline.text = textExcerpt(outline.text, textMaxChars);
 
   outline.forms = [...forms.values()];
   outline.dialogs = dialogs.flatMap(({ dialog, element, parts }) => {

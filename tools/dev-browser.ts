@@ -25,7 +25,9 @@ const SCAM_DIR = fileURLToPath(new URL('../tests/scam-pages', import.meta.url));
  */
 const LOOKALIKE_HOSTS = ['paypa1.com', 'www.paypa1.com'] as const;
 const TECH_SUPPORT_HOST = 'pc-help-desk.test';
-const MAPPED_HOSTS = [...LOOKALIKE_HOSTS, TECH_SUPPORT_HOST];
+/** The fake webmail host for the "Is this safe?" pages (task 27.4). Also a .test name. */
+const WEBMAIL_HOST = 'webmail.test';
+const MAPPED_HOSTS = [...LOOKALIKE_HOSTS, TECH_SUPPORT_HOST, WEBMAIL_HOST];
 /** Kept apart from dist/, which a developer may have loaded in Chrome, and from dist-test/, which e2e runs rebuild. */
 const DEV_DIR = fileURLToPath(new URL('../dist-dev', import.meta.url));
 
@@ -127,6 +129,9 @@ console.log(
     '  Scam pages, served from tests/scam-pages/ (try both warnings by hand):',
     ...LOOKALIKE_HOSTS.map((host) => `    http://${host}:${SCAM_PORT}/phishing-login.html`),
     `    http://${TECH_SUPPORT_HOST}:${SCAM_PORT}/tech-support.html`,
+    '  Fake webmail pages, to try "Is this safe?" by hand:',
+    `    http://${WEBMAIL_HOST}:${SCAM_PORT}/scam-email.html`,
+    `    http://${WEBMAIL_HOST}:${SCAM_PORT}/newsletter-email.html`,
     `  Only ${MAPPED_HOSTS.join(', ')} go to the local server.`,
     '  Any other address you type, such as an xn-- address or another lookalike, goes to the real internet.',
     'Close the browser or press Ctrl+C to stop.',

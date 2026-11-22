@@ -10,6 +10,12 @@
 // The User's events go through saved original references (dispatchTrusted and the original
 // setters), so the spies see only the extension's calls. There must be none, and the Page's
 // fields and URL must not change except through the User's own actions.
+//
+// Show_Me_Mode runs with a saved detail (task 27.6). Some pages have a box that matches a detail
+// kind (a postcode with autocomplete="postal-code", an email box, a phone box) and some have a box that
+// must not match (a card number, a password). When a step shows a detail, its Copy button exists, and
+// no box of a card or password step ever shows one. Calls to focus() and blur() on a host element count too.
+// The one exception is focus() on the body: when a bubble closes, focus goes back to where it was (14.13), and that is the body here.
 import fc from 'fast-check';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { ContentToWorkerMessage } from '../../src/shared/messages.ts';
@@ -17,6 +23,7 @@ import { startBubble } from '../../src/ui/bubble.ts';
 import { buildOverlay } from '../../src/ui/overlay.ts';
 import { startShowMe, type ShowMe } from '../../src/ui/show-me.ts';
 import { createSpeaker } from '../../src/ui/speaker.ts';
+import { copyDetailLabel } from '../../src/ui/text.ts';
 import type { SpeechBubbleLink } from '../../src/watcher/governor-link.ts';
 import { helpRequester } from '../../src/watcher/help-request.ts';
 import { startWatcher } from '../../src/watcher/index.ts';
@@ -25,11 +32,18 @@ import { createMemoryFingerprintStore } from '../support/fingerprint-store.ts';
 import { dispatchTrusted } from '../support/trusted-events.ts';
 
 const RUNS = { numRuns: 20 };
-const KINDS = ['text', 'password', 'checkbox', 'select', 'textarea', 'button'] as const;
-type Kind = (typeof KINDS)[number];
+const PLAIN_KINDS = ['text', 'password', 'checkbox', 'select', 'textarea', 'button'] as const;
+const MATCHING_KINDS = ['postcode', 'email', 'phone'] as const;
+type Kind = (typeof PLAIN_KINDS)[number] | (typeof MATCHING_KINDS)[number] | 'card';
+// About a third of the boxes match a detail, and a card number joins the plain kinds, which include a password.
+const kindArb: fc.Arbitrary<Kind> = fc.oneof(
+  { arbitrary: fc.constantFrom<Kind>(...PLAIN_KINDS, 'card'), weight: 2 },
+  { arbitrary: fc.constantFrom<Kind>(...MATCHING_KINDS), weight: 1 },
+);
+const SAVED_DETAIL = 'SW1A 1AA';
 
 type Action =
-  | { t: 'offer' | 'esc' | 'preview' | 'scroll' }
+  | { t: 'offer' | 'esc' | 'preview' | 'scroll' | 'next' }
   | { t: 'summon'; source: 'toolbar' | 'shortcut' }
   | { t: 'ghost'; i: number }
   | { t: 'wait'; ms: number }
@@ -38,6 +52,7 @@ type Action =
 
 const actionArb: fc.Arbitrary<Action> = fc.oneof(
   fc.constantFrom<Action>({ t: 'offer' }, { t: 'esc' }, { t: 'preview' }, { t: 'scroll' }),
+  { arbitrary: fc.constant<Action>({ t: 'next' }), weight: 3 },       // the User's "Next step" press
   fc.record({ t: fc.constant('summon' as const), source: fc.constantFrom('toolbar' as const, 'shortcut' as const) }),
   { arbitrary: fc.record({ t: fc.constant('ghost' as const), i: fc.nat(5) }), weight: 2 },
   fc.record({ t: fc.constant('wait' as const), ms: fc.integer({ min: 0, max: 30_000 }) }),
@@ -45,7 +60,7 @@ const actionArb: fc.Arbitrary<Action> = fc.oneof(
   fc.record({ t: fc.constant('ask' as const), enter: fc.boolean() }),
 );
 const caseArb = fc.record({
-  kinds: fc.array(fc.constantFrom(...KINDS), { minLength: 1, maxLength: 8 }),
+  kinds: fc.array(kindArb, { minLength: 1, maxLength: 8 }),
   replies: fc.array(fc.boolean(), { maxLength: 6 }),
   actions: fc.array(actionArb, { minLength: 1, maxLength: 25 }),
 });
@@ -66,7 +81,7 @@ function spyMethod(proto: object, name: string): void {
     configurable: true,
     writable: true,
     value: function (this: unknown, ...args: unknown[]) {
-      if (onHostPage(this)) calls.push(name);
+      if (onHostPage(this) && !(name === 'focus' && this === document.body)) calls.push(name);
       return original.apply(this, args);
     },
   });
@@ -97,6 +112,8 @@ beforeAll(() => {
   spyMethod(HTMLElement.prototype, 'click');
   spyMethod(HTMLFormElement.prototype, 'submit');
   spyMethod(HTMLFormElement.prototype, 'requestSubmit');
+  spyMethod(HTMLElement.prototype, 'focus');
+  spyMethod(HTMLElement.prototype, 'blur');
   setInputValue = spySetter(HTMLInputElement.prototype, 'value');
   setTextValue = spySetter(HTMLTextAreaElement.prototype, 'value');
   spySetter(HTMLSelectElement.prototype, 'value');
@@ -114,6 +131,10 @@ function controlHtml(kind: Kind, i: number): string {
   if (kind === 'button') return `<button type="button" id="c${i}">Go ${i}</button>`;
   if (kind === 'select') return `${label}<select id="c${i}"><option value="">Pick</option><option value="a">A</option></select>`;
   if (kind === 'textarea') return `${label}<textarea id="c${i}"></textarea>`;
+  if (kind === 'postcode') return `<label for="c${i}">Postcode</label><input id="c${i}" autocomplete="postal-code">`;
+  if (kind === 'email') return `<label for="c${i}">Email address</label><input type="email" id="c${i}" autocomplete="email">`;
+  if (kind === 'phone') return `<label for="c${i}">Phone number</label><input type="tel" id="c${i}" autocomplete="tel">`;
+  if (kind === 'card') return `<label for="c${i}">Card number</label><input id="c${i}" autocomplete="cc-number">`;
   return `${label}<input type="${kind}" id="c${i}">`;
 }
 
@@ -143,6 +164,15 @@ it('the spies record calls on the host Page and not inside the overlay', () => {
   overlayHost = null;
 });
 
+// The steps that showed a Copy button, over the whole run.
+let copySeen = 0;
+// One fixed case goes first, so a run always has a postcode, an email, a phone, a card, and a password step.
+const FIXED_CASE = {
+  kinds: ['postcode', 'card', 'password', 'email', 'phone'] as Kind[],
+  replies: [] as boolean[],
+  actions: Array.from({ length: 6 }, (): Action => ({ t: 'next' })),
+};
+
 it('Property 7: the Ghost_UI and the Watcher never act on the host Page', async () => {
   await fc.assert(
     fc.asyncProperty(caseArb, async ({ kinds, replies, actions }) => {
@@ -160,7 +190,7 @@ it('Property 7: the Ghost_UI and the Watcher never act on the host Page', async 
       const answers = [...replies];
       const send = (message: ContentToWorkerMessage): Promise<unknown> => {
         if (message.type !== 'help-request' || answers.shift() === false) return Promise.reject(new Error('offline'));
-        const steps = kinds.map((kind, i) => ({ selector: `#c${i}`, instruction: `Use "Item ${i}".`, fieldKind: kind === 'password' ? 'sensitive' : null }));
+        const steps = kinds.map((kind, i) => ({ selector: `#c${i}`, instruction: `Use "Item ${i}".`, fieldKind: kind === 'password' ? 'sensitive' : kind === 'card' ? 'payment' : null }));
         // A question's answer points at one of the controls (task 23.1).
         const pick = message.task === 'question' ? message.question.length % kinds.length : 0;
         const body =
@@ -198,13 +228,27 @@ it('Property 7: the Ghost_UI and the Watcher never act on the host Page', async 
         onPauseSteps: () => showMe?.pause(),
         onResumeSteps: () => showMe?.resume(),
       });
-      showMe = startShowMe({ overlay, bubble, help });
+      showMe = startShowMe({ overlay, bubble, help, myDetail: async () => SAVED_DETAIL });
       calls.length = 0;
+      // A step that shows a saved detail has its Copy button, and a card or password step never shows one.
+      const checkCopyCard = (): void => {
+        const shown = bubble.state;
+        if (shown?.kind !== 'step') return;
+        const index = controls.findIndex((_, i) => `#c${i}` === shown.step.selector);
+        if (shown.detail === undefined) return;
+        expect(['password', 'card']).not.toContain(kinds[index]);
+        const label = copyDetailLabel(shown.detail.kind);
+        const copy = [...tree.regions.content.querySelectorAll('button')].find((node) => node.textContent === label);
+        expect(copy, `a "${label}" button for the ${kinds[index]} step`).toBeDefined();
+        expect(copy?.hasAttribute('aria-label')).toBe(false);
+        copySeen++;
+      };
       try {
         let page = snapshot();
         for (const action of actions) {
           const control = 'i' in action ? controls[action.i % controls.length] : undefined;
           if (action.t === 'offer') bubble.showOffer();
+          else if (action.t === 'next') showMe?.next();
           else if (action.t === 'summon') bubble.summon(action.source);
           else if (action.t === 'preview') bubble.show({ kind: 'message-preview', message: "I'm on this page and it asks for my name. Is it OK to go on?" });
           else if (action.t === 'scroll') fire(document, new Event('scroll', { bubbles: true })); // reaches window's listeners
@@ -237,6 +281,7 @@ it('Property 7: the Ghost_UI and the Watcher never act on the host Page', async 
             }
           }
           await vi.advanceTimersByTimeAsync(action.t === 'wait' ? action.ms : 0);
+          checkCopyCard();
           if (['page-click', 'type', 'focusout'].includes(action.t)) page = snapshot();
           else expect(snapshot()).toBe(page);
         }
@@ -252,6 +297,7 @@ it('Property 7: the Ghost_UI and the Watcher never act on the host Page', async 
         overlayHost = null;
       }
     }),
-    RUNS,
+    { ...RUNS, examples: [[FIXED_CASE]] },
   );
+  expect(copySeen).toBeGreaterThan(0);
 });

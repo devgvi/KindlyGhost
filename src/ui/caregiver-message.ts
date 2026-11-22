@@ -6,7 +6,7 @@
 import { CONCERN_SENTENCE, EMAIL_SUBJECT, SENSITIVE_AUTOCOMPLETE } from '../shared/constants.ts';
 import type { ContactsMessage, ContactsReply } from '../shared/messages.ts';
 import { readSettings } from '../shared/settings.ts';
-import type { CaregiverMessage, CoreWarningType } from '../shared/types.ts';
+import type { CaregiverMessage, BuiltWarningType } from '../shared/types.ts';
 import { matchesWordList } from '../shared/words.ts';
 import { autocompleteTokens, classifyField, fieldTexts } from '../watcher/classify.ts';
 import type { FieldElement } from '../watcher/fields.ts';
@@ -19,7 +19,9 @@ export type KindWord = 'a password' | 'card details' | 'an ID number' | 'bank de
 export interface MessageInput {
   domain: string;
   kinds: ReadonlySet<KindWord>;
-  warning?: { type: CoreWarningType; brand?: string };
+  warning?: { type: BuiltWarningType; brand?: string };
+  /** A likelihood sentence from an "Is this safe?" verdict, used when no Scam_Warning card is shown (task 27.4). */
+  concern?: string;
 }
 
 /** The order in which the first sentence names the kinds. */
@@ -54,10 +56,10 @@ function listOf(words: readonly string[]): string {
 }
 
 /** The Caregiver_Message: at most 3 sentences and 40 words, in the User's voice, ending with the question (9.11). */
-export function caregiverMessage({ domain, kinds, warning }: MessageInput): string {
+export function caregiverMessage({ domain, kinds, warning, concern: safetyConcern }: MessageInput): string {
   const named = KIND_ORDER.filter((kind) => kinds.has(kind));
   const where = named.length === 0 ? `I'm on ${domain}.` : `I'm on ${domain} and it asks for ${listOf(named)}.`;
-  const concern = warning === undefined ? [] : [CONCERN_SENTENCE[warning.type].replace('<brand>', warning.brand ?? '')];
+  const concern = warning !== undefined ? [CONCERN_SENTENCE[warning.type].replace('<brand>', warning.brand ?? '')] : safetyConcern === undefined ? [] : [safetyConcern];
   return [where, ...concern, 'Is it OK to go on?'].join(' ');
 }
 
@@ -110,7 +112,7 @@ export function previewOf(text: string, contacts: ContactsReply, windows: boolea
  * The message input for the Page now (9.8 to 9.10, 9.14): the domain from a fresh Page_Outline,
  * which is the redacted host name, and the kind of each editable field that it lists.
  */
-export function messageInput(doc: Document, warning?: MessageInput['warning']): MessageInput {
+export function messageInput(doc: Document, warning?: MessageInput['warning'], concern?: string): MessageInput {
   const outline = buildOutline(doc);
   const kinds = new Set<KindWord>();
   for (const field of outline.forms.flatMap((form) => form.fields)) {
@@ -119,7 +121,7 @@ export function messageInput(doc: Document, warning?: MessageInput['warning']): 
     if (isField) kinds.add(kindWord(element));
     else kinds.add(field.kind === 'payment' ? 'bank details' : field.kind === 'sensitive' ? 'a password' : 'other details');
   }
-  return { domain: outline.domain, kinds, ...(warning === undefined ? {} : { warning }) };
+  return { domain: outline.domain, kinds, ...(warning === undefined ? {} : { warning }), ...(concern === undefined ? {} : { concern }) };
 }
 
 /**
@@ -176,8 +178,9 @@ export async function askSomeone(
   send: (message: ContactsMessage) => Promise<unknown>,
   show: (state: BubbleState) => void,
   warning?: MessageInput['warning'],
+  concern?: string,
 ): Promise<void> {
-  const text = caregiverMessage(messageInput(doc, warning));
+  const text = caregiverMessage(messageInput(doc, warning, concern));
   const contacts = readContacts(await send({ type: 'contacts' }).catch(() => undefined));
   const windows = onWindows();
   const { links, missing } = previewOf(text, contacts, windows);

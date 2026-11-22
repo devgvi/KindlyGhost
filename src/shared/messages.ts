@@ -2,14 +2,18 @@
 // (design.md "Messages between contexts"). Only help-request, scam-check, and model-run carry
 // a Page_Outline, and no message has a property for a form field value (6.1 to 6.4).
 import type {
-  CoreWarningType,
+  BuiltWarningType,
   Decision,
+  DetailKind,
   HelperName,
   GuidanceStep,
   PageOutline,
   PageSummary,
   QuestionTarget,
   QuestionTurn,
+  SafetyFacts,
+  SafetySign,
+  SafetyVerdict,
   Settings,
   StruggleSignal,
   TabSettings,
@@ -112,15 +116,40 @@ export interface TakeSubmitReply {
   formSent: boolean;
 }
 
-/** Service worker to content script, for a toolbar click or the summon-ghost shortcut. */
+/**
+ * Service worker to content script, for a toolbar click, the summon-ghost shortcut, or the small
+ * Ghost button in the Page's corner. The corner button's click goes the other way first: the tab
+ * sends this message with source 'button', and the service worker answers it as a toolbar Summon
+ * with the same source, so the Governor is reset in the same place (task 27.1).
+ */
 export interface SummonMessage {
   type: 'summon';
-  source: 'toolbar' | 'shortcut';                // only the shortcut moves keyboard focus (14.11)
+  source: 'toolbar' | 'shortcut' | 'button';     // the shortcut and the button move keyboard focus into the bubble (14.11)
 }
 
 export interface SummonReply {
   summoned: boolean;                             // false for a shortcut press that only moved focus (14.8), which sets no resetAt
   pageKey: string;                               // the Page_Key whose resetAt the Summon sets (1.10)
+}
+
+/**
+ * Service worker to content script, for "Ask the Ghost about this" (task 27.5). `text` is the
+ * selected words from the context menu, or from the get-selection reply of the shortcut, and is ''
+ * when nothing was selected. The reply is a SummonReply, so the worker saves the Summon as it does for a toolbar click.
+ */
+export interface ExplainSelectionMessage {
+  type: 'explain-selection';
+  text: string;
+}
+
+/** Service worker to content script, for the explain-selection shortcut: asks for the words selected on the Page now (task 27.5). */
+export interface GetSelectionMessage {
+  type: 'get-selection';
+}
+
+/** The selected words, already cleaned by cleanSelection(), or '' when none are selected or the selection is in a field. */
+export interface GetSelectionReply {
+  text: string;
 }
 
 /** Content script to service worker. Steps are asked for only from the Next_Step_Button, after a summary. */
@@ -133,13 +162,19 @@ export type HelpRequestMessage = {
   | {
       task: 'summary';
       reason: 'accept' | 'summon' | 'continue-helping' | 'try-again';
-      shownWarning?: { type: CoreWarningType; brand?: string };   // a lookalike-site or tech-support warning shown on this Page (4.12)
+      shownWarning?: { type: BuiltWarningType; brand?: string };   // a lookalike-site or tech-support warning shown on this Page (4.12)
     }
   | { task: 'steps' }
   // A typed question (task 23.1): trimmed, redacted, and capped by cleanQuestion(), with up to
   // QUESTION_HISTORY_MAX earlier turns from the same Speech_Bubble.
-  | { task: 'question'; question: string; history: QuestionTurn[] }
+  // selection (task 27.5): the words the User selected and chose to ask about, cut by cleanSelection()
+  | { task: 'question'; question: string; history: QuestionTurn[]; selection?: string }
+  // An "Is this safe?" check (task 27.4): the facts that the content script's detectors found.
+  | { task: 'safety'; reason: SafetyReason; facts: SafetyFacts }
 );
+
+/** Where an "Is this safe?" check was asked: the help bubble's button, or the corner Ghost's bubble (task 27.4). */
+export type SafetyReason = 'help-bubble' | 'corner-ghost';
 
 /**
  * Why Gemini didn't answer (22.3): the HTTP status with Google's own `error.status` and
@@ -153,7 +188,7 @@ export type CloudProblem =
   | { kind: 'rejected'; check: AnswerProblem };
 
 /** Which answer check an AI_Model answer failed (design.md "Answer checks"). It holds no page text. */
-export type AnswerProblem = 'schema' | 'quote-marks' | 'sentence-count' | 'reading-grade' | 'microsoft-mark' | 'evidence';
+export type AnswerProblem = 'schema' | 'quote-marks' | 'sentence-count' | 'reading-grade' | 'microsoft-mark' | 'evidence' | 'wording';
 
 /**
  * How an AI_Model answer that first scored above PLAIN_GRADE_MAX was used (task 22.6): "simpler"
@@ -168,6 +203,7 @@ export type HelpResult = { type: 'help-result'; requestId: string; cloudProblem?
   | { ok: true; task: 'steps'; steps: GuidanceStep[]; answeredBy: HelperName; answerNote?: AnswerNote }
   // target: only an outline selector (task 23.1); the content script drops it unless it matches one element
   | { ok: true; task: 'question'; answer: string; target?: QuestionTarget; answeredBy: HelperName; answerNote?: AnswerNote }
+  | { ok: true; task: 'safety'; verdict: SafetyVerdict; summary: string; signs: SafetySign[]; answeredBy: HelperName; answerNote?: AnswerNote }
   // slow: a question that no AI answered because Gemini was slow or busy every time (task 23.9)
   | { ok: false; slow?: true }
 );
@@ -199,6 +235,18 @@ export interface ContactsMessage {
 }
 
 export type ContactsReply = Settings['caregiver'];
+
+/**
+ * Content script to service worker, when a step's Target_Element matches one kind of the User's
+ * own details (task 27.6). It never goes out at page load. The reply is that one detail as a
+ * string, or an empty string when none is saved, and never the whole object.
+ */
+export interface MyDetailsMessage {
+  type: 'my-details';
+  kind: DetailKind;
+}
+
+export type MyDetailsReply = string;
 
 /** Service worker to offscreen document: one On_Device_Model prompt. */
 export interface ModelRunMessage {
@@ -413,18 +461,22 @@ export type ContentToWorkerMessage =
   | ScamCheckMessage
   | WarningEventMessage
   | ContactsMessage
+  | MyDetailsMessage
   | VoiceStartMessage
   | VoiceStopMessage
   | SpeakMessage
   | StopSpeechMessage
   | WarmVoiceMessage
-  | VoiceProblemMessage;
+  | VoiceProblemMessage
+  | SummonMessage;
 
 export type WorkerToContentMessage =
   | SettingsChangedMessage
   | OfferDecisionMessage
   | PingMessage
   | SummonMessage
+  | ExplainSelectionMessage
+  | GetSelectionMessage
   | SpeechEndedMessage
   | WarningEventMessage;
 
@@ -447,10 +499,13 @@ export interface ReplyMap {
   'offer-decision': void;
   ping: void;
   summon: SummonReply;
+  'explain-selection': SummonReply;
+  'get-selection': GetSelectionReply;
   'help-request': HelpResult;
   'scam-check': ScamCheckReply;
   'warning-event': void;
   contacts: ContactsReply;
+  'my-details': MyDetailsReply;
   'model-run': ModelRunReply;
   'model-status': ModelStatusReply;
   'test-helper': TestHelperReply;

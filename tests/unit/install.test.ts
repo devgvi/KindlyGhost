@@ -30,11 +30,34 @@ describe('handleInstalled', () => {
     const stored = await fake.storage.local.get(null);
     expect(stored.settings).toEqual({
       ...DEFAULT_SETTINGS,
+      welcomeDone: true,
       offerBudget: 7,
       voiceOutput: true,
       caregiver: { name: 'Sam', email: 'sam@example.com', phone: '' },
     });
     expect(stored.warningHistory).toEqual(history);
+  });
+
+  it('fills a missing cornerGhost with the bottom right on update, and keeps a saved one (task 27.1)', async () => {
+    await fake.storage.local.set({ settings: { offerBudget: 7 }, schemaVersion: SCHEMA_VERSION });
+    await handleInstalled(update);
+    expect(((await fake.storage.local.get('settings')).settings as { cornerGhost: string }).cornerGhost).toBe('bottom-right');
+    await fake.storage.local.set({ settings: { cornerGhost: 'off' } });
+    await handleInstalled(update);
+    expect(((await fake.storage.local.get('settings')).settings as { cornerGhost: string }).cornerGhost).toBe('off');
+  });
+  it('opens the settings page with the welcome on install only, and sets welcomeDone on update (task 27.3)', async () => {
+    await handleInstalled({ reason: 'install' });
+    expect(fake.tabs.created).toEqual(['chrome-extension://kindly-ghost-test/panel/index.html?welcome=1']);
+    expect(((await fake.storage.local.get('settings')).settings as { welcomeDone: boolean }).welcomeDone).toBe(false);
+    await handleInstalled(update);
+    await handleInstalled({ reason: 'chrome_update' });
+    expect(fake.tabs.created).toHaveLength(1);
+    expect(((await fake.storage.local.get('settings')).settings as { welcomeDone: boolean }).welcomeDone).toBe(false);   // a saved value stays
+    await fake.storage.local.set({ settings: { offerBudget: 7 }, schemaVersion: SCHEMA_VERSION });
+    await handleInstalled(update);
+    expect(((await fake.storage.local.get('settings')).settings as { welcomeDone: boolean }).welcomeDone).toBe(true);
+    expect(fake.tabs.created).toHaveLength(1);
   });
 
   it('keeps a saved invalid value on update, for readSettings() to replace when it reads it', async () => {
@@ -45,7 +68,7 @@ describe('handleInstalled', () => {
 
   it('writes DEFAULT_SETTINGS and the schema version on update when neither is saved', async () => {
     await handleInstalled(update);
-    expect(await fake.storage.local.get(null)).toEqual({ settings: DEFAULT_SETTINGS, schemaVersion: SCHEMA_VERSION });
+    expect(await fake.storage.local.get(null)).toEqual({ settings: { ...DEFAULT_SETTINGS, welcomeDone: true }, schemaVersion: SCHEMA_VERSION });
   });
 
   it('leaves storage alone after a downgrade', async () => {

@@ -40,6 +40,28 @@ function clipText(text: string, room: number): string {
 }
 
 /**
+ * The start of the body text entries that fits in maxChars characters of JSON (task 27.4). An
+ * entry that does not fit whole is cut between words, and nothing comes after it.
+ */
+export function textExcerpt(entries: readonly string[], maxChars: number): string[] {
+  const kept: string[] = [];
+  let used = 0;
+  for (const entry of entries) {
+    const extra = (kept.length > 0 ? 1 : 0) + jsonLength(entry);
+    if (used + extra <= maxChars) {
+      kept.push(entry);
+      used += extra;
+      continue;
+    }
+    const room = maxChars - used - (kept.length > 0 ? 1 : 0);
+    const clipped = clipText(entry, room);
+    if (clipped !== '') kept.push(clipped);
+    break;
+  }
+  return kept;
+}
+
+/**
  * Caps the outline, in place, at maxChars characters of JSON. Body text goes first, from the
  * end of the Page, then headings, and then links from the end, so dialogs, Form_Errors, fields,
  * and buttons fit, and the header and navigation links that buildOutline() puts first stay
@@ -85,10 +107,21 @@ export function capOutline(outline: PageOutline, maxChars: number): void {
   for (const cut of cuts) if (cut()) return;
 }
 
-/** A copy of the outline capped at maxChars, or the outline itself when it already fits. */
-export function trimOutline(outline: PageOutline, maxChars: number): PageOutline {
+/**
+ * A copy of the outline capped at maxChars, or the outline itself when it already fits. With
+ * keepTextChars, the start of the body text that fits in that many characters of JSON is set
+ * aside first and put back last, so it is the rest of the outline that gives way (task 27.4).
+ */
+export function trimOutline(outline: PageOutline, maxChars: number, keepTextChars = 0): PageOutline {
   if (jsonLength(outline) <= maxChars) return outline;
   const copy = structuredClone(outline);
-  capOutline(copy, maxChars);
+  if (keepTextChars <= 0) {
+    capOutline(copy, maxChars);
+    return copy;
+  }
+  const kept = keepStart(copy.text, keepTextChars);
+  copy.text = [];
+  capOutline(copy, maxChars - (jsonLength(kept) - jsonLength([])));
+  copy.text = kept;
   return copy;
 }

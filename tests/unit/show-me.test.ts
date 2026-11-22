@@ -138,7 +138,7 @@ it('walks the steps one at a time with the Next_Step_Button, then ends with the 
   press(BUTTON_LABELS.next);
   expect(texts()).toEqual([NO_MORE_STEPS_MESSAGE]);
   expect([showMe.active, regions.spotlight.hidden, regions.bubble.style.left]).toEqual([false, true, '']);
-  expect(ghost.at(-1)).toBe('idle');
+  expect(ghost.at(-1)).toBe('happy');
 });
 
 it('moves on at Step_Completion: the User filling the field, then clicking the control (5.6)', async () => {

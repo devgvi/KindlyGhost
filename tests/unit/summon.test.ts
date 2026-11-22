@@ -43,6 +43,20 @@ it('sends the shortcut as a shortcut Summon, and saves nothing when it only move
   expect((await fake.storage.local.get('governor')).governor).toBeUndefined();
 });
 
+it('answers a press of the Ghost button in the Page corner like a toolbar Summon, with the source button, and saves it (task 27.1)', async () => {
+  const send = vi.spyOn(fake.tabs, 'sendMessage').mockResolvedValue({ summoned: true, pageKey } as never);
+  await fake.runtime.sendMessage({ type: 'summon', source: 'button' }, { id: fake.runtime.id, tab: fake.tabs.peek(5) });
+  await vi.waitFor(async () => {
+    expect((await fake.storage.local.get('governor')).governor).toMatchObject({ resetAt: { [pageKey]: expect.any(Number) } });
+  });
+  expect(send).toHaveBeenCalledWith(5, { type: 'summon', source: 'button' }, { frameId: 0 });
+  // Only a tab's own button asks. The same message with another source, or from no tab, does nothing.
+  send.mockClear();
+  await fake.runtime.sendMessage({ type: 'summon', source: 'toolbar' }, { id: fake.runtime.id, tab: fake.tabs.peek(5) });
+  await fake.runtime.sendMessage({ type: 'summon', source: 'button' }, { id: fake.runtime.id });
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('opens the restricted popup on a tab that refuses the content script, then clears it (4.11)', async () => {
   vi.spyOn(fake.tabs, 'sendMessage').mockRejectedValue(new Error('Receiving end does not exist.'));
   fake.scripting.refused.add(5);

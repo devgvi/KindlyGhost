@@ -98,7 +98,7 @@ export function cloudError(message: string, problem: CloudProblem, retryAfterMs?
 }
 
 /** The answer checks, by the names that AnswerProblem gives them. */
-export const ANSWER_PROBLEMS: readonly AnswerProblem[] = ['schema', 'quote-marks', 'sentence-count', 'reading-grade', 'microsoft-mark', 'evidence'];
+export const ANSWER_PROBLEMS: readonly AnswerProblem[] = ['schema', 'quote-marks', 'sentence-count', 'reading-grade', 'microsoft-mark', 'evidence', 'wording'];
 
 /** The error for an answer that failed an answer check. It names only the check, never the answer (22.4). */
 export function answerRejected(check: AnswerProblem): CloudError {

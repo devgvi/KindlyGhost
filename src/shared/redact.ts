@@ -1,4 +1,4 @@
-import { CARD_NUMBER_PATTERN, ID_NUMBER_PATTERNS, QUESTION_MAX_CHARS, REDACTED_TEXT } from './constants.ts';
+import { CARD_NUMBER_PATTERN, ID_NUMBER_PATTERNS, QUESTION_MAX_CHARS, REDACTED_TEXT, SELECTION_MAX_CHARS } from './constants.ts';
 
 /** A part of the text to hide, from start up to but not including end. */
 type Range = [start: number, end: number];
@@ -79,4 +79,14 @@ export function redactNumbers(text: string): string {
  */
 export function cleanQuestion(text: string): string {
   return redactNumbers(text.trim()).slice(0, QUESTION_MAX_CHARS).trim();
+}
+
+/**
+ * Selected page text as it may leave the content script (task 27.5): runs of white space made
+ * single, trimmed, with card and ID numbers hidden by redactNumbers() before the cut, and cut to
+ * SELECTION_MAX_CHARS. Anything that is not text gives ''.
+ */
+export function cleanSelection(text: unknown): string {
+  if (typeof text !== 'string') return '';
+  return redactNumbers(text.replace(/\s+/g, ' ').trim()).slice(0, SELECTION_MAX_CHARS).trim();
 }

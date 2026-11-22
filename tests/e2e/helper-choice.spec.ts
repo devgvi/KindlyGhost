@@ -8,6 +8,7 @@ import {
   FIELD_LABELS,
   KEY_STATUS,
   MODEL_LABELS,
+  MORE_SETTINGS_SUMMARY,
   NEED_KEY_MESSAGE,
   SAVE_KEY_LABEL,
   TEST_HELPER_LABEL,
@@ -20,6 +21,11 @@ import { expect, test } from './fixtures.ts';
 test.use({ browserArgs: [`--host-resolver-rules=MAP ${new URL(GEMINI_ORIGIN).host} ~NOTFOUND`] });
 
 const KEY = `AIza${'k'.repeat(35)}`;
+/** The AI helper is in the closed "More settings" box (task 27.2), so a test opens it with the keyboard-operable summary. */
+async function openMoreSettings(page: Page): Promise<void> {
+  await page.getByText(MORE_SETTINGS_SUMMARY, { exact: true }).click();
+  await expect(page.getByRole('button', { name: TEST_HELPER_LABEL, exact: true })).toBeVisible();
+}
 const ANSWER = { purpose: 'This page lets you join the library newsletter.', wants: 'It wants your name and email.' };
 
 test('tries the sample with Gemini, then falls back to simple rules when Gemini fails', async ({ context, serviceWorker, page, extensionId }) => {
@@ -38,6 +44,7 @@ test('tries the sample with Gemini, then falls back to simple rules when Gemini 
     { ...DEFAULT_SETTINGS, modelLocation: 'cloud' as const, cloudApiKey: KEY },
   );
   await page.goto(`chrome-extension://${extensionId}/panel/index.html`);
+  await openMoreSettings(page);
   const tryIt = page.getByRole('button', { name: TEST_HELPER_LABEL, exact: true });
   const result = page.locator('#test-helper-result[role="status"]');
 
@@ -53,7 +60,8 @@ test('tries the sample with Gemini, then falls back to simple rules when Gemini 
   // Since task 22.3 the line names why Gemini didn't answer, then the helper used instead.
   await expect(result).toContainText(ANSWERED_INSTEAD_LABELS['local-fallback']);
   await expect(result).not.toContainText(ANSWER.purpose);
-  expect(keys).toHaveLength(2);
+  // Gemini retries a failed request (task 23.9), so more than one more request came.
+  expect(keys.length).toBeGreaterThan(1);
 });
 
 // Task 22.4: the Gemini choice must stay chosen after a reload, in both orders of key and choice.
@@ -68,6 +76,7 @@ async function expectGeminiKept(page: Page, serviceWorker: Worker): Promise<void
     .poll(() => serviceWorker.evaluate(async () => ((await chrome.storage.local.get('settings')).settings as { modelLocation?: string } | undefined)?.modelLocation))
     .toBe('cloud');
   await page.reload();
+  await openMoreSettings(page);                  // the box is closed again after a reload
   await expect(page.getByRole('radio', { name: MODEL_LABELS.cloud })).toBeChecked();
   await page.getByRole('button', { name: TEST_HELPER_LABEL, exact: true }).click();
   const result = page.locator('#test-helper-result[role="status"]');
@@ -78,6 +87,7 @@ async function expectGeminiKept(page: Page, serviceWorker: Worker): Promise<void
 test('keeps Gemini chosen after a reload when the key is saved first', async ({ context, serviceWorker, page, extensionId }) => {
   await stubGemini(context);
   await page.goto(`chrome-extension://${extensionId}/panel/index.html`);
+  await openMoreSettings(page);
   await page.getByLabel(FIELD_LABELS.cloudApiKey).fill(KEY);
   await page.getByRole('button', { name: SAVE_KEY_LABEL }).click();
   await expect(page.getByText(KEY_STATUS.saved)).toBeVisible();
@@ -90,6 +100,7 @@ test('keeps Gemini chosen after a reload when the key is saved first', async ({ 
 test('keeps Gemini chosen after a reload when Gemini is chosen before the key is saved', async ({ context, serviceWorker, page, extensionId }) => {
   await stubGemini(context);
   await page.goto(`chrome-extension://${extensionId}/panel/index.html`);
+  await openMoreSettings(page);
   const cloud = page.getByRole('radio', { name: MODEL_LABELS.cloud });
   await cloud.click();
   await page.getByRole('button', { name: CLOUD_CONFIRM_LABEL }).click();

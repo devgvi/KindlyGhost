@@ -68,13 +68,13 @@ describe('the settings page', () => {
     expect((await fake.storage.session.get('onDeviceStatus')).onDeviceStatus).toBe('cannot run');
   });
 
-  it('lists the two flag addresses as text to copy when LanguageModel is missing, with raw facts in Details', async () => {
+  it('lists the first flag address as text to copy when LanguageModel is missing, with raw facts in Details', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(CHROME_141);
     vi.stubGlobal('LanguageModel', undefined);
     await open();
     expect(step()).toBe(DIAGNOSIS_STEPS.missing);
-    const shown = [...document.querySelectorAll('#on-device-diagnosis code')].map((node) => node.textContent);
-    expect(shown).toEqual([...FLAG_ADDRESSES]);
+    const shown = [...document.querySelectorAll('#on-device-diagnosis code')].filter((node) => !node.closest('#on-device-policy')).map((node) => node.textContent);
+    expect(shown).toEqual([FLAG_ADDRESSES[0]]);
     const details = document.querySelector('#on-device-details') as HTMLDetailsElement;
     expect(details.textContent).toContain('Chrome version: 141');
     expect(details.textContent).toContain('LanguageModel: not found');

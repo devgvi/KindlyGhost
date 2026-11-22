@@ -5,10 +5,11 @@
 // A question request (task 23.1) also holds the User's question and earlier turns between
 // QUESTION_TAGS, as data.
 import { QUESTION_HISTORY_MAX } from '../shared/constants.ts';
-import { cleanQuestion } from '../shared/redact.ts';
+import { cleanQuestion, cleanSelection } from '../shared/redact.ts';
 import type { HelpTask, OutlineField, PageOutline } from '../shared/types.ts';
 import type { AnyAnswer, QuestionInput } from './provider.ts';
-import { ANSWER_TAGS, EVIDENCE_RETRY, HEADER_TIP, OUTLINE_TAGS, QUESTION_TAGS, REWRITE_INSTRUCTIONS, TASK_INSTRUCTIONS } from './text.ts';
+import { cleanFacts } from './safety.ts';
+import { ANSWER_TAGS, EVIDENCE_RETRY, FACT_TAGS, HEADER_TIP, OUTLINE_TAGS, QUESTION_TAGS, REWRITE_INSTRUCTIONS, SELECTION_INSTRUCTIONS, TASK_INSTRUCTIONS } from './text.ts';
 
 type OutlineKey =
   | keyof PageOutline
@@ -42,11 +43,22 @@ export function outlineJson(outline: PageOutline): string {
 /**
  * The question as one line of JSON (task 23.1): the question and at most QUESTION_HISTORY_MAX
  * earlier turns, each question run through cleanQuestion() again, and only these fields. Each
- * "<" is written as \u003c, as in outlineJson(), so no typed text can close QUESTION_TAGS.
+ * "<" is written as \u003c, as in outlineJson(), so no typed text can close QUESTION_TAGS. A
+ * question about selected words (task 27.5) also holds `selection`, cut by cleanSelection(), as
+ * data. A question without one has no `selection` field.
  */
 export function questionJson(input: QuestionInput): string {
   const earlier = input.history.slice(-QUESTION_HISTORY_MAX).map((turn) => ({ question: cleanQuestion(turn.question), answer: turn.answer }));
-  return JSON.stringify({ question: cleanQuestion(input.question), earlier }).replaceAll('<', '\\u003c');
+  const selection = cleanSelection(input.selection);
+  return JSON.stringify({ question: cleanQuestion(input.question), earlier, ...(selection === '' ? {} : { selection }) }).replaceAll('<', '\\u003c');
+}
+
+/**
+ * The facts of a safety request as one line of JSON (task 27.4): only the five fact fields, as
+ * cleanFacts() keeps them, with each "<" written as \u003c so no text can close FACT_TAGS.
+ */
+export function factsJson(input: QuestionInput | undefined): string {
+  return JSON.stringify(cleanFacts(input?.facts)).replaceAll('<', '\\u003c');
 }
 
 /**
@@ -58,9 +70,13 @@ export function helperPrompt(task: HelpTask, outline: PageOutline, question?: Qu
   const asked = task === 'question' ? `${QUESTION_TAGS.start}\n${questionJson(question ?? { question: '', history: [] })}\n${QUESTION_TAGS.end}\n\n` : '';
   // The "top right" tip only when the outline has a header or navigation part (task 23.6).
   const tip = task === 'question' && hasHeader(outline) ? `\n${HEADER_TIP}` : '';
+  // A question about selected words says how to treat the selection (task 27.5).
+  const picked = task === 'question' && cleanSelection(question?.selection) !== '' ? `\n${SELECTION_INSTRUCTIONS}` : '';
   // The one retry of an answer whose quote was not in the outline says why (task 23.8).
   const retry = task === 'question' && question?.retry === 'evidence' ? `\n${EVIDENCE_RETRY}` : '';
-  return `${page}${asked}${TASK_INSTRUCTIONS[task]}${tip}${retry}`;
+  // A safety request holds the facts that the content script's detectors found, as data (task 27.4).
+  const facts = task === 'safety' ? `${FACT_TAGS.start}\n${factsJson(question)}\n${FACT_TAGS.end}\n\n` : '';
+  return `${page}${asked}${facts}${TASK_INSTRUCTIONS[task]}${picked}${tip}${retry}`;
 }
 
 /** Whether a button or link in the outline is marked `header`. */
@@ -71,6 +87,9 @@ function hasHeader(outline: PageOutline): boolean {
 /** The answer's fields, and only those in its schema. */
 function answerFields(answer: AnyAnswer): object {
   if ('steps' in answer) return { steps: answer.steps.map(({ selector, instruction }) => ({ selector, instruction })) };
+  if ('verdict' in answer) {
+    return { verdict: answer.verdict, summary: answer.summary, signs: answer.signs.map(({ evidence, sign }) => ({ evidence, sign })) };
+  }
   if ('answer' in answer) return { evidence: answer.evidence, answer: answer.answer, ...(answer.target === undefined ? {} : { target: answer.target }) };
   return { purpose: answer.purpose, wants: answer.wants, ...(answer.extra === undefined ? {} : { extra: answer.extra }) };
 }

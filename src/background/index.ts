@@ -2,14 +2,16 @@
 // It only connects modules to Chrome events. Every listener is added here at the top level,
 // because Chrome delivers the event that wakes a stopped worker only to those listeners.
 import { noteOffscreenReady } from '../helper/on-device.ts';
-import { SUMMON_COMMAND } from '../shared/constants.ts';
+import { EXPLAIN_COMMAND, EXPLAIN_MENU_ID, SUMMON_COMMAND } from '../shared/constants.ts';
 import type { ContentToWorkerMessage, OffscreenToWorkerMessage, PanelToWorkerMessage } from '../shared/messages.ts';
 import { answerCache } from './answer-cache.ts';
 import { answerContacts } from './contacts.ts';
+import { createExplainMenu, explainTab } from './explain.ts';
 import { answerNoteSubmit, answerRememberErrors, answerTakeSubmit } from './error-prints.ts';
 import { replaceDamagedRecord } from './governor-host.ts';
 import { answerHelpRequest, answerTestHelper } from './help.ts';
 import { handleInstalled } from './install.ts';
+import { answerMyDetails } from './my-details.ts';
 import { logError } from './log.ts';
 import { checkLoadedTab, forgetLookalikeTab } from './lookalike-tab.ts';
 import { answerPageStart } from './page-start.ts';
@@ -33,6 +35,9 @@ function route(message: ContentToWorkerMessage | OffscreenToWorkerMessage | Pane
       // A new Page_Key in the tab ends its kept answers for the old one (task 23.10).
       if (sender.tab?.id !== undefined && typeof message.pageKey === 'string') answerCache.pageSeen(sender.tab.id, message.pageKey);
       return answerPageStart();
+    // The small Ghost button in the Page's corner asks for a Summon, as a toolbar click does (task 27.1).
+    case 'summon':
+      return sender.tab !== undefined && message.source === 'button' ? summonTab(sender.tab, 'button').then(() => undefined) : undefined;
     case 'watch-event':
       return answerWatchEvent(message, sender);
     case 'remember-errors':
@@ -45,6 +50,9 @@ function route(message: ContentToWorkerMessage | OffscreenToWorkerMessage | Pane
       return answerHelpRequest(message, sender.tab?.id);
     case 'contacts':
       return answerContacts();
+    // One of the User's own details, only for this extension's content script in a tab being helped (task 27.6).
+    case 'my-details':
+      return answerMyDetails(message, sender);
     // Voice questions come only from a tab, after the User's press (task 23.2).
     case 'voice-start':
       return sender.tab === undefined ? undefined : answerVoiceStart(sender);
@@ -78,6 +86,8 @@ function route(message: ContentToWorkerMessage | OffscreenToWorkerMessage | Pane
 
 chrome.runtime.onInstalled.addListener((details) => {
   handleInstalled(details).catch(logError);
+  // The context-menu item is made again on every install and update (task 27.5).
+  createExplainMenu().catch(logError);
   // Chrome puts the content script only into Pages that load after an install or an update, so
   // the tabs already open get it now.
   if (details.reason === 'install' || details.reason === 'update') injectOpenTabs().catch(logError);
@@ -114,12 +124,21 @@ chrome.action.onClicked.addListener((tab) => {
 });
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command !== SUMMON_COMMAND) return;
+  if (command !== SUMMON_COMMAND && command !== EXPLAIN_COMMAND) return;
   const target = tab
     ? Promise.resolve(tab)
     : chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([active]) => active);
-  target.then((found) => summonTab(found, 'shortcut')).catch(logError);
+  // The explain-selection shortcut is the keyboard way to "Ask the Ghost about this" (task 27.5).
+  target.then((found) => (command === EXPLAIN_COMMAND ? explainTab(found) : summonTab(found, 'shortcut'))).catch(logError);
 });
+
+// The context-menu item on selected text asks the Ghost about the selection (task 27.5).
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === EXPLAIN_MENU_ID) explainTab(tab, info.selectionText ?? '').catch(logError);
+});
+
+// Chrome keeps menu items between starts, but an update or a reload of the extension may not, so the item is made again at each start (task 27.5).
+createExplainMenu().catch(logError);
 
 // A saved settings change, such as one from the Caregiver_Panel, reaches every tab (13.4).
 chrome.storage.onChanged.addListener((changes, area) => {

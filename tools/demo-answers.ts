@@ -19,8 +19,20 @@ function between(text: string, start: string, end: string): string | null {
   return from === -1 || to === -1 ? null : text.slice(from + start.length + 1, to);
 }
 
-/** The fixed answer to one question about the page. */
-function questionAnswer(question: string): { evidence: string; answer: string; target?: string } {
+/** The letter of tests/fixtures/explain-selection.html, whose paragraph the "Ask the Ghost about this" scene selects (task 27.5). */
+const LETTER_WORDS = 'winter fuel payment';
+/** The title of that page. */
+const LETTER = 'A letter about your winter payment';
+
+/** The fixed answer to one question about the page. A question about selected words has `selection`. */
+function questionAnswer(question: string, selection = ''): { evidence: string; answer: string; target?: string } {
+  if (selection.toLowerCase().includes(LETTER_WORDS)) {
+    // The quote is in the selected paragraph, so it passes the evidence check. The words are plain, and "opt out" is explained.
+    return {
+      evidence: 'winter fuel payment will be paid automatically',
+      answer: 'This means the money is paid to you without you asking. If you do not want it, you must say no before the deadline.',
+    };
+  }
   if (question.includes('postcode')) {
     return { evidence: 'Postcode', answer: 'Type your postcode in the "Postcode" box.', target: '#postcode' };
   }
@@ -68,6 +80,15 @@ function summaryFor(outline: PageOutline): SummaryAnswer | null {
       purpose: 'This page lets you sign in to The Evening Courier.',
       wants: 'It asks about cookies first, then it wants your email and your password.',
     };
+  }
+  if (title.includes(LETTER)) {
+    return { purpose: 'This page is a letter about your winter fuel payment.', wants: 'It only wants you to read it.' };
+  }
+  if (title.includes(SCAM_EMAIL)) {
+    return { purpose: 'This page shows an email about a parcel.', wants: 'The email asks you to pay a fee today.' };
+  }
+  if (title.includes(NEWSLETTER_EMAIL)) {
+    return { purpose: 'This page shows a newsletter email from a library.', wants: 'It only wants you to read it.' };
   }
   if (title.includes(SAMPLE)) {
     return {
@@ -123,6 +144,26 @@ const PLANS: readonly { when: string; plan: Plan }[] = [
   },
 ];
 
+// The two fake webmail pages of "Is this safe?" (task 27.4), told apart by their titles.
+const SCAM_EMAIL = 'Your parcel is on hold';
+const NEWSLETTER_EMAIL = 'News from your library';
+/** The recorded "Is this safe?" answers for the two fake webmail pages. Each quote is in the page's own text. */
+function safetyFor(outline: PageOutline): object | null {
+  if (outline.title.includes(SCAM_EMAIL)) {
+    return {
+      verdict: 'looks-like-a-scam',
+      summary: 'This email looks like a scam. Do not pay or click the link. It is OK to ask someone you trust.',
+      signs: [
+        { sign: 'It asks you to pay with gift cards.', evidence: 'pay with gift cards' },
+        { sign: 'It sets a short deadline.', evidence: 'goes back in 24 hours' },
+      ],
+    };
+  }
+  if (outline.title.includes(NEWSLETTER_EMAIL)) {
+    return { verdict: 'looks-ok', summary: 'This email looks OK. It is a newsletter from a library. If you are not sure, ask someone you trust.', signs: [] };
+  }
+  return null;
+}
 /** Every control in the outline, in page order. */
 function controls(outline: PageOutline): OutlineControl[] {
   return [
@@ -146,7 +187,7 @@ function stepsFor(outline: PageOutline): StepsAnswer | null {
 }
 
 /** Warns, with the reason, when a stand-in answer would not pass the Helper's checks, since the Helper would then show the simple rules' text. */
-function warnIfRejected(task: 'summary' | 'steps' | 'question', answer: object, outline: PageOutline): void {
+function warnIfRejected(task: 'summary' | 'steps' | 'question' | 'safety', answer: object, outline: PageOutline): void {
   const check = checkAnswer(task, answer, outline);
   if (!check.ok) console.warn(`A recorded ${task} answer for "${outline.title}" would fail its checks: ${check.problem}.`);
 }
@@ -168,8 +209,14 @@ export function stubAnswer(body: unknown): object | null {
   const outline = JSON.parse(page) as PageOutline;
   if ('evidence' in properties) {
     const asked = between(text, '<question>', '</question>');
-    const answer = questionAnswer(asked === null ? '' : (JSON.parse(asked) as { question: string }).question);
+    const { question, selection } = asked === null ? { question: '', selection: undefined } : (JSON.parse(asked) as { question: string; selection?: string });
+    const answer = questionAnswer(question, selection);
     warnIfRejected('question', answer, outline);
+    return answer;
+  }
+  if ('verdict' in properties) {
+    const answer = safetyFor(outline);
+    if (answer !== null) warnIfRejected('safety', answer, outline);
     return answer;
   }
   if ('steps' in properties) {

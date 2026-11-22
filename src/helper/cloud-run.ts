@@ -15,6 +15,7 @@ import {
   CLOUD_RETRY_CODES,
   CLOUD_TIMEOUT_MS,
   OUTLINE_MAX_CHARS_CLOUD,
+  SAFETY_TEXT_MAX_CHARS,
   SPEECH_MODEL_ID,
 } from '../shared/constants.ts';
 import { trimOutline } from '../shared/outline-cap.ts';
@@ -289,7 +290,7 @@ export function makeCloudProvider(access: CloudAccess): ModelProvider {
     name: 'cloud',
     // No outline over OUTLINE_MAX_CHARS_CLOUD goes to Gemini, whatever the tab sent (task 23.5).
     run: (task, outline, signal, onModel, question, accept) =>
-      runCloud(access, cooling, buildCloudRequest(task, trimOutline(outline, OUTLINE_MAX_CHARS_CLOUD), question), signal, onModel, accept),
+      runCloud(access, cooling, buildCloudRequest(task, trimOutline(outline, OUTLINE_MAX_CHARS_CLOUD, task === 'safety' ? SAFETY_TEXT_MAX_CHARS : 0), question), signal, onModel, accept),
     rewrite: (task, answer, grade, signal, onModel) => runCloud(access, cooling, buildRewriteRequest(task, answer, grade), signal, onModel),
   };
 }

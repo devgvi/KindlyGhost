@@ -43,32 +43,45 @@ export function migrate(
  * null when no key is missing.
  */
 export function fillMissingSettings(stored: unknown): Record<string, unknown> | null {
-  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return { ...DEFAULT_SETTINGS };
+  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return { ...DEFAULT_SETTINGS, welcomeDone: true };
   const settings: Record<string, unknown> = { ...stored };
   let changed = false;
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
     if (!Object.hasOwn(settings, key)) {
-      settings[key] = key === 'caregiver' ? { ...DEFAULT_SETTINGS.caregiver } : Array.isArray(value) ? [...value] : value;
+      // An install that was there before the welcome existed has no use for it (task 27.3).
+      const filled = key === 'welcomeDone' ? true : key === 'caregiver' ? { ...DEFAULT_SETTINGS.caregiver } : key === 'myDetails' ? { ...DEFAULT_SETTINGS.myDetails } : Array.isArray(value) ? [...value] : value;
+      settings[key] = filled;
       changed = true;
     }
   }
-  const caregiver = settings.caregiver;
-  if (typeof caregiver === 'object' && caregiver !== null && !Array.isArray(caregiver)) {
-    const filled: Record<string, unknown> = { ...caregiver };
-    for (const [key, value] of Object.entries(DEFAULT_SETTINGS.caregiver)) {
+  // The nested groups get their own missing keys too.
+  for (const group of ['caregiver', 'myDetails'] as const) {
+    const stored = settings[group];
+    if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) continue;
+    const filled: Record<string, unknown> = { ...stored };
+    for (const [key, value] of Object.entries(DEFAULT_SETTINGS[group])) {
       if (!Object.hasOwn(filled, key)) {
         filled[key] = value;
         changed = true;
       }
     }
-    settings.caregiver = filled;
+    settings[group] = filled;
   }
   return changed ? settings : null;
 }
 
+/** The settings page with the welcome on top (task 27.3). Opening a tab needs no permission. */
+export const WELCOME_PATH = 'panel/index.html?welcome=1';
+
 export async function handleInstalled(details: chrome.runtime.InstalledDetails): Promise<void> {
   if (details.reason === 'install') {
     await writeLocal({ settings: { ...DEFAULT_SETTINGS }, schemaVersion: SCHEMA_VERSION });
+    // Only a first install is greeted, once. An update, or Chrome's own update, never opens it.
+    try {
+      await chrome.tabs.create({ url: chrome.runtime.getURL(WELCOME_PATH) });
+    } catch {
+      // No tab, no welcome. The settings page and its "Show me the welcome again" link still work.
+    }
     return;
   }
   if (details.reason !== 'update') return;

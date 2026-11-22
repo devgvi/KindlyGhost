@@ -22,7 +22,10 @@ describe('the text size', () => {
   });
 
   it('is the only size in px, and nothing is in rem, which follows the Page (14.6)', () => {
-    expect(OVERLAY_CSS).not.toMatch(/\d(?:px|rem)\b/);
+    // The corner button keeps a 16 px margin, a 2 px border, and a 2 px least outline whatever the Text_Size (task 27.1). Its size is still 3em.
+    const withoutCornerLengths = OVERLAY_CSS.replace(/\b(?:16|2)px\b/g, '').replace(/env\([^)]*0px\)/g, '');
+    expect(withoutCornerLengths).not.toMatch(/\d(?:px|rem)\b/);
+    expect(OVERLAY_CSS.match(/\b(?:16|2)px\b/g)?.length).toBeLessThanOrEqual(6);
   });
 });
 

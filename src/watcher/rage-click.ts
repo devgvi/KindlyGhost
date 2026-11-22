@@ -2,8 +2,10 @@
 // RAGE_CLICKS or more presses by the User on the same element within RAGE_WINDOW_MS. A press
 // is a trusted pointerdown with the main mouse button: Chrome fires pointerdown but no click
 // on a disabled control, the kind that people press again and again (spikes/dom/FINDINGS.md).
-// Keyboard presses fire a click with no pointerdown, so they do not count. This file only
-// finds Rage_Clicks; the caller turns each one into a Struggle_Signal (task 4.6).
+// Keyboard presses fire a click with no pointerdown, so they do not count. Pressing plain text
+// two or three times is also how people select a word or a paragraph, so a chain on plain text
+// that leaves a selection is not a Rage_Click. This file only finds Rage_Clicks; the caller
+// turns each one into a Struggle_Signal (task 4.6).
 import { RAGE_CLICKS, RAGE_WINDOW_MS } from '../shared/constants.ts';
 import { nearestControl, type WatchedEvent } from './events.ts';
 
@@ -16,6 +18,17 @@ interface Chain {
   times: number[];
   /** Whether the chain has made its Rage_Click. */
   recorded: boolean;
+  /** Whether a check for a text selection is waiting for the next animation frame. */
+  checking: boolean;
+}
+
+/**
+ * Whether the document has a selection that is not collapsed. This reads only whether a
+ * selection exists, never its text (Requirement 1 criterion 6).
+ */
+function hasSelection(): boolean {
+  const selection = window.getSelection();
+  return selection !== null && selection.rangeCount > 0 && !selection.isCollapsed;
 }
 
 /**
@@ -50,14 +63,23 @@ export function detectRageClicks(onRageClick: (time: number) => void): (event: W
       if (!carriesOn(chain, time)) chains.delete(element);
     }
     const element = nearestControl(target) ?? target;
-    const chain = chains.get(element) ?? { times: [], recorded: false };
+    const chain = chains.get(element) ?? { times: [], recorded: false, checking: false };
     chains.set(element, chain);
     chain.times.push(time);
     if (chain.times.length > RAGE_CLICKS) chain.times.shift();
     const first = chain.times.at(-RAGE_CLICKS);   // the first of the last RAGE_CLICKS presses, if there are that many
-    if (!chain.recorded && first !== undefined && time - first <= RAGE_WINDOW_MS) {
+    if (chain.recorded || chain.checking || first === undefined || time - first > RAGE_WINDOW_MS) return;
+    if (nearestControl(target) !== null) {
       chain.recorded = true;
       onRageClick(time);
+    } else if (!hasSelection()) {
+      chain.checking = true;
+      requestAnimationFrame(() => {
+        chain.checking = false;
+        if (chain.recorded || hasSelection()) return;
+        chain.recorded = true;
+        onRageClick(time);
+      });
     }
   };
 }

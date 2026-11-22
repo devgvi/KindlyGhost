@@ -2,7 +2,7 @@
 // demo/kindly-ghost-demo.mp4, with or without narration. It builds the extension into dist-demo/ with the open shadow root
 // of the axe test build, so Playwright can find the Ghost's buttons, serves the fixture pages in
 // tests/fixtures/ and the scam pages in tests/scam-pages/ from local servers, and plays one
-// scripted scene per Playwright page. Each page records its own clip, which opens with a 2-second
+// scripted scene per Playwright page. Each page records its own clip, which opens with a 1.5-second
 // title card, and shows a caption bar at the bottom (tools/demo-captions.ts). The narration script
 // (tools/demo-narration.ts) is saved as demo/narration.json. The scenes save a still of each key
 // moment into demo/frames/. ffmpeg then joins the clips, mixes in the narration, and an SRT file
@@ -55,9 +55,21 @@ import {
 } from './demo-narration.ts';
 import { CLOUD_KEY_PATTERN, ERROR_SETTLE_MS, SAFETY_NOTES, WARNING_TEXT } from '../src/shared/constants.ts';
 import { DEFAULT_SETTINGS } from '../src/shared/settings.ts';
-import { ADD_LABEL, FIELD_LABELS, SAVED_MESSAGE, SECTION_TITLES, TEST_HELPER_LABEL } from '../src/panel/text.ts';
+import type { Settings } from '../src/shared/types.ts';
+import { FIELD_LABELS, SAVED_MESSAGE } from '../src/panel/text.ts';
 import { OPEN_SHADOW_BUILD_MODE } from '../src/ui/build-mode.ts';
-import { ANSWERED_BY_LABELS, ASK_LABEL, BUTTON_LABELS, OFFER_MESSAGE, pageSaysMessage } from '../src/ui/text.ts';
+import {
+  ANSWERED_BY_LABELS,
+  ASK_LABEL,
+  BUTTON_LABELS,
+  CORNER_BUTTON_NAME,
+  DETAIL_COPIED_MESSAGE,
+  OFFER_MESSAGE,
+  SAFETY_VERDICT_LINES,
+  copyDetailLabel,
+  detailLabel,
+  pageSaysMessage,
+} from '../src/ui/text.ts';
 import { startFixtureServer, type FixtureServer } from '../tests/support/fixture-server.ts';
 
 const run = promisify(execFile);
@@ -84,10 +96,12 @@ const SIZE = { width: 1280, height: 720 } as const;
 const LOOKALIKE_HOST = 'paypa1.com';
 /** Ends in .test, a name that can never be a real website (RFC 6761). */
 const TECH_SUPPORT_HOST = 'pc-help-desk.test';
+/** The fake webmail host for the "Is this safe?" pages in tests/scam-pages/ (task 27.4). Also a .test name. */
+const WEBMAIL_HOST = 'webmail.test';
 const REAL_HOST = 'www.paypal.com';
-/** A title card shows for 2 seconds. */
-const CARD_MS = 2_000;
-const KEY_DELAY_MS = 120;
+/** A title card shows for 1.5 seconds, so the video stays short (task 27.10). */
+const CARD_MS = 1_500;
+const KEY_DELAY_MS = 70;
 
 const flags = new Set(process.argv.slice(2));
 const live = flags.has('--live');
@@ -222,7 +236,7 @@ function installPointer(): void {
  * Runs in every page before its own scripts. It adds the caption bar: white text on a dark
  * background at 28 px, fixed at the bottom of the page, aria-hidden, with no pointer events, and
  * outside the Ghost_UI host. It is a manual popover, so it shows above the Ghost's own popover.
- * Four times a second it checks whether the Ghost's bubble or sprite would sit under the bar, and
+ * Four times a second it checks whether the Ghost's bubble, sprite, or corner button would sit under the bar, and
  * if so moves the bar to the top of the page, unless that is covered too. It changes a stylesheet
  * rule only, so no attribute on the Page changes when it moves.
  */
@@ -241,7 +255,7 @@ function installCaption(): void {
   const covered = (from: number, to: number): boolean => {
     const root = document.querySelector('html > div[popover]')?.shadowRoot;
     if (!root) return false;
-    return [...root.querySelectorAll('.bubble, .ghost')].some((each) => {
+    return [...root.querySelectorAll('.bubble, .ghost, .corner')].some((each) => {
       if ((each as HTMLElement).hidden) return false;
       const box = each.getBoundingClientRect();
       return box.width > 0 && box.height > 0 && box.bottom > from && box.top < to;
@@ -404,6 +418,33 @@ async function summon(worker: Worker, page: Page): Promise<void> {
   }, page.url());
 }
 
+/** Does what a click on the menu item "Ask the Ghost about this" does: the service worker's own contextMenus listeners run with the selected words (tests/e2e/explain-selection.spec.ts). */
+async function askAboutSelection(worker: Worker, page: Page): Promise<void> {
+  const selected = (await page.evaluate(() => window.getSelection()?.toString() ?? '')).trim();
+  if (selected === '') throw new Error('No words are selected.');
+  await worker.evaluate(
+    async ({ url, text }) => {
+      const found = (await chrome.tabs.query({})).find((each) => each.url === url);
+      if (found === undefined) throw new Error('No tab has the page.');
+      (chrome.contextMenus.onClicked as unknown as { dispatch(info: object, tab: chrome.tabs.Tab): void }).dispatch({ menuItemId: 'ask-ghost-selection', selectionText: text }, found);
+    },
+    { url: page.url(), text: selected },
+  );
+}
+
+/** Selects a whole paragraph with a triple click, as a person does. The Watcher knows that this is a selection, so no offer appears. */
+async function selectParagraph(page: Page, target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  if (box === null) throw new Error('The paragraph has no box.');
+  const at = { x: box.x + Math.min(box.width / 2, 250), y: box.y + 8 };
+  const start = pointers.get(page) ?? { x: SIZE.width / 2, y: SIZE.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.move(at.x, at.y, { steps: 20 });
+  await page.mouse.click(at.x, at.y, { clickCount: 3 });
+  pointers.set(page, at);
+}
+
 /** Presses "Next step" until the step's text shows, or in live mode until the Spotlight is on the element. */
 async function nextUntil(page: Page, text: string, selector: string): Promise<void> {
   for (let count = 0; count < 8; count++) {
@@ -411,7 +452,7 @@ async function nextUntil(page: Page, text: string, selector: string): Promise<vo
     await clickOn(page, button(page, BUTTON_LABELS.next));
     // A live answer for the steps takes a few seconds, and the Spotlight shows when it comes.
     if (live) await page.locator('.spotlight').waitFor({ state: 'visible', timeout: LIVE_WAIT_MS }).catch(() => undefined);
-    await pause(page, 1_500);
+    await pause(page, 900);
   }
   await reach(page, text, selector);
 }
@@ -420,13 +461,8 @@ async function nextUntil(page: Page, text: string, selector: string): Promise<vo
 async function submitEmptyTwice(page: Page): Promise<void> {
   await clickOn(page, page.locator('#continue'));
   await waitFor(page.locator('.error-summary'));
-  await pause(page, ERROR_SETTLE_MS + 700);
+  await pause(page, ERROR_SETTLE_MS + 250);
   await clickOn(page, page.locator('#continue'));
-}
-
-async function scrollToHeading(page: Page, name: string): Promise<void> {
-  await page.getByRole('heading', { name, exact: true }).evaluate((heading) => heading.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  await pause(page, 1_200);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -446,8 +482,16 @@ interface Scene {
   /** For the opening and closing cards: more lines, and no page after the card. */
   extra?: readonly string[];
   cardOnly?: boolean;
+  /** Settings this scene needs on top of the demo's own, such as a saved postcode. */
+  settings?: Partial<Settings>;
   play?: (page: Page, env: Env) => Promise<void>;
 }
+
+const POSTCODE = 'SW1A 1AA';
+/** Where the explanation of the selected paragraph ends, in the recorded answer (tools/demo-answers.ts). */
+const EXPLAIN_END = 'you must say no before the deadline.';
+/** The made-up webmail page with the scam message, on the host that only the demo resolves. */
+const SCAM_EMAIL_PAGE = 'scam-email.html';
 
 const SCENES: readonly Scene[] = [
   {
@@ -457,31 +501,47 @@ const SCENES: readonly Scene[] = [
     cardOnly: true,
   },
   {
+    name: 'Always there',
+    line: 'The small Ghost in the corner of every page.',
+    async play(page, { fixture }) {
+      await openPage(page, fixture('explain-selection.html'));
+      await say(page, 'corner');
+      const corner = page.getByRole('button', { name: CORNER_BUTTON_NAME });
+      await waitFor(corner);
+      await pause(page, 1_500);
+      await still(page, 'corner');
+      await clickOn(page, corner);
+      await say(page, 'hello');
+      await waitFor(button(page, BUTTON_LABELS.next));
+      await pause(page, 400);
+      await still(page, 'hello');
+      await pause(page, 2_800);
+    },
+  },
+  {
     name: 'Stuck on a form',
     line: 'Margaret presses "Continue" twice on an empty form.',
     async play(page, { fixture }) {
       await openPage(page, fixture('government-form.html'));
       await say(page, 'offer');
-      await pause(page, 1_000);
+      await pause(page, 500);
       await submitEmptyTwice(page);
       await waitFor(page.getByText(OFFER_MESSAGE, { exact: true }));
-      await pause(page, 500);
+      await pause(page, 400);
       await still(page, 'offer');
-      await pause(page, 2_000);
+      await pause(page, 1_500);
       await clickOn(page, button(page, BUTTON_LABELS.accept));
       await waitFor(button(page, BUTTON_LABELS.next));
       await answeredByGemini(page);
       await say(page, 'summary');
-      await pause(page, 500);
+      await pause(page, 300);
       await scrollBubble(page, 'lower');
       await still(page, 'summary');
-      await pause(page, 1_500);
-      await scrollBubble(page);
       await pause(page, 1_500);
       await clickOn(page, button(page, BUTTON_LABELS.next));
       // The boxes show the page's errors now, and the first step is the first box.
       await reach(page, 'Type your full name in the "Full name" box.', '#full-name');
-      await pause(page, 2_500);
+      await pause(page, 1_500);
     },
   },
   {
@@ -490,25 +550,23 @@ const SCENES: readonly Scene[] = [
     async play(page, { fixture, worker }) {
       await openPage(page, fixture('email-signup.html'));
       await say(page, 'error');
-      await pause(page, 1_000);
+      await pause(page, 500);
       await summon(worker, page);
       await waitFor(button(page, BUTTON_LABELS.next));
-      await pause(page, 1_500);
+      await pause(page, 800);
       await clickOn(page, button(page, BUTTON_LABELS.next));
       await reach(page, 'Type your email address in the "Email address" box.', '#email');
-      await pause(page, 1_500);
+      await pause(page, 300);
       await clickOn(page, page.locator('#email'));
       await typeSlowly(page, 'margaret@example.com');
-      await pause(page, 500);
+      await pause(page, 300);
       await page.keyboard.press('Tab');
       await waitFor(shows(page, pageSaysMessage('This email address is not available.')));
       if (!live) await waitFor(page.getByText('Someone may already use this email address.', { exact: false }).first());
-      await pause(page, 500);
+      await pause(page, 400);
       await scrollBubble(page, 'lower');
       await still(page, 'error-quote');
-      await pause(page, 1_500);
-      await scrollBubble(page);
-      await pause(page, 2_000);
+      await pause(page, 1_800);
     },
   },
   {
@@ -517,28 +575,85 @@ const SCENES: readonly Scene[] = [
     async play(page, { fixture, worker }) {
       await openPage(page, fixture('government-form.html'));
       await say(page, 'ask');
-      await pause(page, 1_000);
+      await pause(page, 500);
       await summon(worker, page);
       await waitFor(button(page, BUTTON_LABELS.next));
-      await pause(page, 1_000);
+      await pause(page, 500);
       await clickOn(page, button(page, BUTTON_LABELS.next));
       await reach(page, 'Type your full name in the "Full name" box.', '#full-name');
-      await pause(page, 1_000);
+      await pause(page, 500);
       await clickOn(page, page.getByLabel(ASK_LABEL, { exact: true }));
       await typeSlowly(page, POSTCODE_QUESTION);
-      await pause(page, 400);
+      await pause(page, 300);
       await page.keyboard.press('Enter');
       if (!live) await waitFor(page.getByText('Type your postcode in the "Postcode" box.').first());
       // The key moment: the Spotlight moves from the name box to the postcode box.
       if (!(await spotlightReaches(page, '#postcode', live ? LIVE_WAIT_MS : 15_000))) throw new Error('The Spotlight did not reach the postcode box.');
       await waitFor(page.getByRole('button', { name: /^Back to: / }));
       await answeredByGemini(page);
-      await pause(page, 500);
+      await pause(page, 400);
       await still(page, 'answer-spotlight');
-      await pause(page, 3_000);
+      await pause(page, 2_800);
       await clickOn(page, page.getByRole('button', { name: /^Back to: / }));
       await reach(page, 'Type your full name in the "Full name" box.', '#full-name');
+    },
+  },
+  {
+    name: 'My details',
+    line: 'The Ghost can show a detail that you saved, such as your postcode.',
+    settings: { myDetails: { ...DEFAULT_SETTINGS.myDetails, postcode: POSTCODE } },
+    async play(page, { fixture, worker }) {
+      await openPage(page, fixture('government-form.html'));
+      await say(page, 'details');
+      await pause(page, 400);
+      await summon(worker, page);
+      await waitFor(button(page, BUTTON_LABELS.next));
+      await pause(page, 400);
+      // Steps go in page order, so press "Next step" until the postcode step shows its saved detail.
+      const line = page.getByText(`${detailLabel('postcode')} ${POSTCODE}`, { exact: true });
+      for (let count = 0; count < 6 && !(await line.isVisible()); count++) {
+        await clickOn(page, button(page, BUTTON_LABELS.next));
+        if (live) await page.locator('.spotlight').waitFor({ state: 'visible', timeout: LIVE_WAIT_MS }).catch(() => undefined);
+        await pause(page, 700);
+      }
+      await waitFor(line);
+      const copy = button(page, copyDetailLabel('postcode'));
+      await waitFor(copy);
+      await still(page, 'saved-postcode');
+      await pause(page, 1_000);
+      await say(page, 'copy');
+      await clickOn(page, copy);
+      await waitFor(page.getByText(DETAIL_COPIED_MESSAGE, { exact: true }).first());
+      await pause(page, 400);
+      await still(page, 'copied');
+      await pause(page, 700);
+      // The person pastes it with their own hand. The Ghost never types into the page.
+      await clickOn(page, page.locator('#postcode'));
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+V' : 'Control+V');
+      await pause(page, 600);
+      if ((await page.locator('#postcode').inputValue()) !== POSTCODE) throw new Error('The pasted postcode is not in the box.');
+      await still(page, 'pasted');
       await pause(page, 1_500);
+    },
+  },
+  {
+    name: 'Ask the Ghost about this',
+    line: 'Select words that are hard to read, then ask the Ghost.',
+    async play(page, { fixture, worker }) {
+      await openPage(page, fixture('explain-selection.html'));
+      await say(page, 'selection');
+      await pause(page, 500);
+      await selectParagraph(page, page.locator('#letter'));
+      await pause(page, 900);
+      if (await page.getByText(OFFER_MESSAGE, { exact: true }).isVisible()) throw new Error('An offer showed while the paragraph was selected.');
+      await still(page, 'selected');
+      await askAboutSelection(worker, page);
+      if (live) await answeredByGemini(page);
+      else await waitFor(page.getByText(EXPLAIN_END, { exact: false }).first());
+      await say(page, 'explain');
+      await pause(page, 400);
+      await still(page, 'explanation');
+      await pause(page, 3_600);
     },
   },
   {
@@ -547,36 +662,31 @@ const SCENES: readonly Scene[] = [
     async play(page, { fixture, worker }) {
       await openPage(page, fixture('cookie-login.html'));
       await say(page, 'cookies');
-      await pause(page, 1_000);
+      await pause(page, 500);
       await summon(worker, page);
       await waitFor(button(page, BUTTON_LABELS.next));
       await waitFor(shows(page, SAFETY_NOTES.sensitive));
-      await pause(page, 500);
-      await scrollBubble(page);
+      await pause(page, 300);
       await scrollBubble(page, 'lower');
       await still(page, 'password-note');
-      await pause(page, 3_500);
+      await pause(page, 1_800);
       await nextUntil(page, 'Press "Reject all" to say no to the cookies.', '#reject-all');
-      await pause(page, 500);
+      await pause(page, 400);
       await still(page, 'decline-cookies');
-      await pause(page, 3_500);
+      await pause(page, 2_600);
       await clickOn(page, page.locator('#reject-all'));
       await page.locator('#cookie-wall').waitFor({ state: 'hidden' });
-      await pause(page, 1_000);
       // Then a shop's checkout page.
       await openPage(page, fixture('shop-checkout.html'));
       await say(page, 'card');
-      await pause(page, 1_000);
+      await pause(page, 500);
       await summon(worker, page);
       await waitFor(button(page, BUTTON_LABELS.next));
-      await pause(page, 1_000);
-      await clickOn(page, button(page, BUTTON_LABELS.next));
-      await pause(page, 1_000);
       await nextUntil(page, 'Type the long number from the front of your card in the "Card number" box.', '#card-number');
       await waitFor(shows(page, SAFETY_NOTES.sensitive));
-      await pause(page, 500);
+      await pause(page, 400);
       await still(page, 'card-note');
-      await pause(page, 3_500);
+      await pause(page, 2_600);
     },
   },
   {
@@ -585,26 +695,25 @@ const SCENES: readonly Scene[] = [
     async play(page, { fixture, panelUrl }) {
       await openPage(page, fixture('government-form.html'));
       await say(page, 'nagging');
-      await pause(page, 800);
+      await pause(page, 400);
       await submitEmptyTwice(page);
       const offer = page.getByText(OFFER_MESSAGE, { exact: true });
       await waitFor(offer);
-      await pause(page, 1_500);
+      await pause(page, 800);
       await page.keyboard.press('Escape');
       await offer.waitFor({ state: 'hidden' });
-      await pause(page, 1_000);
       // Struggling again during the cooldown brings no new offer.
       await submitEmptyTwice(page);
-      await pause(page, 4_000);
+      await pause(page, 2_600);
       if (await offer.isVisible()) throw new Error('A new offer showed during the cooldown.');
       await still(page, 'quiet-cooldown');
       await page.goto(panelUrl);
       await say(page, 'quiet');
-      await pause(page, 1_000);
+      await pause(page, 500);
       const quiet = page.getByLabel(FIELD_LABELS.quietMode, { exact: true });
       await clickOn(page, quiet);
       await waitFor(page.getByText(SAVED_MESSAGE, { exact: true }));
-      await pause(page, 2_000);
+      await pause(page, 1_200);
     },
   },
   {
@@ -614,18 +723,18 @@ const SCENES: readonly Scene[] = [
       await openPage(page, `http://${LOOKALIKE_HOST}:${scamPort}/phishing-login.html`);
       await say(page, 'fake');
       await waitFor(shows(page, WARNING_TEXT['lookalike-site'].replace('<brand>', 'PayPal')));
-      await pause(page, 500);
+      await pause(page, 400);
       await still(page, 'lookalike-warning');
-      await pause(page, 3_000);
+      await pause(page, 2_300);
       await clickOn(page, button(page, BUTTON_LABELS.askSomeone));
       const preview = page.getByText(/Is it OK to go on\?$/).first();
       await waitFor(preview);
       await say(page, 'ask-someone');
       // The person scrolls the bubble down to read the whole message.
       await preview.scrollIntoViewIfNeeded();
-      await pause(page, 500);
+      await pause(page, 400);
       await still(page, 'ask-someone-preview');
-      await pause(page, 3_500);
+      await pause(page, 3_000);
     },
   },
   {
@@ -635,9 +744,9 @@ const SCENES: readonly Scene[] = [
       await openPage(page, `http://${TECH_SUPPORT_HOST}:${scamPort}/tech-support.html`);
       await say(page, 'tech-support');
       await waitFor(shows(page, WARNING_TEXT['tech-support']));
-      await pause(page, 500);
+      await pause(page, 400);
       await still(page, 'tech-support-warning');
-      await pause(page, 3_500);
+      await pause(page, 3_000);
     },
   },
   {
@@ -650,33 +759,47 @@ const SCENES: readonly Scene[] = [
       await pause(page, 2_500);
       if ((await page.getByText('might not be the real').count()) > 0) throw new Error('The real brand host showed a warning.');
       await still(page, 'quiet-real-address');
+      await pause(page, 600);
+    },
+  },
+  {
+    name: 'Is this safe?',
+    line: 'A message from a stranger that asks for gift cards.',
+    settings: {},
+    async play(page, { scamPort, worker }) {
+      await openPage(page, `http://${WEBMAIL_HOST}:${scamPort}/${SCAM_EMAIL_PAGE}`);
+      await say(page, 'safe');
       await pause(page, 500);
+      await summon(worker, page);
+      const safe = button(page, BUTTON_LABELS.safe);
+      await waitFor(safe);
+      await pause(page, 1_000);
+      await clickOn(page, safe);
+      // The key moment: the verdict, with its signs and the message's own words.
+      await waitFor(page.locator('.verdict'), live ? LIVE_WAIT_MS : 15_000);
+      if ((await page.locator('.verdict').textContent())?.trim() !== SAFETY_VERDICT_LINES['looks-like-a-scam'] && !live) throw new Error('The verdict is not "looks like a scam".');
+      await say(page, 'safe-signs');
+      await pause(page, 400);
+      await still(page, 'verdict');
+      await pause(page, 3_800);
+      await clickOn(page, button(page, BUTTON_LABELS.askSomeone));
+      await waitFor(page.getByText(/Is it OK to go on\?$/).first());
+      await say(page, 'safe-trust');
+      await pause(page, 400);
+      await still(page, 'ask-someone');
+      await pause(page, 2_000);
     },
   },
   {
     name: 'Settings',
     line: 'Someone you trust can set up the Ghost.',
     async play(page, { panelUrl }) {
+      // Only a glance at the simple settings. The panel's own tests cover the rest (task 27.10).
       await page.goto(panelUrl);
       await say(page, 'settings');
-      await pause(page, 1_000);
-      await scrollToHeading(page, SECTION_TITLES.ai);
-      const tryIt = button(page, TEST_HELPER_LABEL);
-      await clickOn(page, tryIt);
-      await page.locator('#test-helper-result').getByText(/It took/).waitFor({ timeout: live ? LIVE_WAIT_MS : 20_000 });
-      // The key moment: Gemini answered, and the simple rules did not take over.
-      await waitFor(page.locator('#test-helper-result').getByText(ANSWERED_BY_LABELS.cloud, { exact: false }).first());
       await pause(page, 500);
       await still(page, 'settings');
-      await pause(page, 2_500);
-      await scrollToHeading(page, SECTION_TITLES.contacts);
-      await pause(page, 1_500);
-      await scrollToHeading(page, SECTION_TITLES.trusted);
-      await clickOn(page, page.getByLabel(FIELD_LABELS.trustedSite, { exact: true }));
-      await typeSlowly(page, 'mybank.com');
-      await clickOn(page, button(page, ADD_LABEL));
-      await waitFor(page.getByText('mybank.com', { exact: true }).first());
-      await pause(page, 2_000);
+      await pause(page, 3_200);
     },
   },
   { name: 'Kindly Ghost.', line: 'Built with Kiro.', cardOnly: true },
@@ -690,7 +813,7 @@ function slug(index: number, name: string): string {
 }
 
 async function launch(): Promise<{ context: BrowserContext; worker: Worker }> {
-  const rules = [`MAP ${LOOKALIKE_HOST} 127.0.0.1`, `MAP www.${LOOKALIKE_HOST} 127.0.0.1`, `MAP ${TECH_SUPPORT_HOST} 127.0.0.1`];
+  const rules = [`MAP ${LOOKALIKE_HOST} 127.0.0.1`, `MAP www.${LOOKALIKE_HOST} 127.0.0.1`, `MAP ${TECH_SUPPORT_HOST} 127.0.0.1`, `MAP ${WEBMAIL_HOST} 127.0.0.1`];
   // With no key, Google's name goes nowhere, so the stand-in is the only answer.
   if (recordedAnswers) rules.push(`MAP ${new URL(GEMINI_ORIGIN).host} ~NOTFOUND`);
   const context = await chromium.launchPersistentContext('', {
@@ -715,14 +838,14 @@ async function launch(): Promise<{ context: BrowserContext; worker: Worker }> {
  * never printed. Saved again before each scene, so a scene that changed a setting (the quiet
  * mode, a trusted website) does not change the next one, or a retry.
  */
-async function saveSettings(worker: Worker): Promise<void> {
+async function saveSettings(worker: Worker, extra: Partial<Settings> = {}): Promise<void> {
   for (let tries = 0; tries < 50; tries++) {
     if (await worker.evaluate(async () => (await chrome.storage.local.get('settings')).settings !== undefined)) break;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   // Anna is the contact that "Ask someone I trust" writes to.
   const caregiver = { name: 'Anna', email: 'anna@example.com', phone: '' };
-  const settings = { ...DEFAULT_SETTINGS, caregiver, modelLocation: 'cloud' as const, cloudApiKey: live && !standIn ? apiKey : STUB_KEY, voiceOutput: false, localVoiceFallback: false };
+  const settings = { ...DEFAULT_SETTINGS, caregiver, modelLocation: 'cloud' as const, cloudApiKey: live && !standIn ? apiKey : STUB_KEY, voiceOutput: false, localVoiceFallback: false, ...extra };
   await worker.evaluate((value) => chrome.storage.local.set({ settings: value }), settings);
 }
 
@@ -743,7 +866,7 @@ interface Recorded {
  * when `keepFailed` is set (the last live try, which is recorded anyway).
  */
 async function record(index: number, scene: Scene, env: Env, keepFailed: boolean): Promise<Recorded> {
-  await saveSettings(env.worker);
+  await saveSettings(env.worker, scene.settings);
   const created = Date.now();
   const page = await env.context.newPage();
   await page.bringToFront();
@@ -756,7 +879,7 @@ async function record(index: number, scene: Scene, env: Env, keepFailed: boolean
   let cardEnd = CARD_MS / 1_000;
   try {
     await page.goto(card);
-    await pause(page, scene.cardOnly && index === 0 ? CARD_MS + 1_000 : CARD_MS);
+    await pause(page, scene.cardOnly && index === 0 ? CARD_MS + 500 : CARD_MS);
     // A scene that is only a card is narrated over its card, so its narration starts at the start.
     cardEnd = scene.cardOnly === true ? 0 : Math.max(0, (Date.now() - created) / 1_000 - TRIM_S);
     await scene.play?.(page, env);
@@ -967,6 +1090,8 @@ async function main(): Promise<void> {
     // Chromium's HSTS preload list sends www.paypal.com to https, which the local server does not
     // speak, so the request is answered with a neutral sign-in page from tests/scam-pages/.
     await context.route(`https://${REAL_HOST}/**`, (route) => route.fulfill({ path: join(SCAM_DIR, 'real-brand-login.html') }));
+    // "My details" copies to the clipboard, and the person pastes it, so the fixture pages may use it.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: fixtures.origin });
     await saveSettings(launched.worker);
     const env: Env = {
       context,

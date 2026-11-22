@@ -12,6 +12,7 @@ import {
   TECH_SUPPORT_PHRASES,
   TECH_SUPPORT_WEIGHTS,
 } from '../shared/constants.ts';
+import { isGhostHost } from '../shared/ghost-host.ts';
 import { matchesWordList } from '../shared/words.ts';
 
 export interface TechSupportFacts {
@@ -42,10 +43,15 @@ export function shown(element: Element): boolean {
   return typeof element.checkVisibility !== 'function' || element.checkVisibility({ visibilityProperty: true });
 }
 
-/** The visible text under the root, one string per text node's parent element. */
-function visibleText(root: Element): string {
+/**
+ * The visible text under the root, one string per text node's parent element. It never includes
+ * the Ghost's own host, and it never reads a field's value: only text nodes count.
+ */
+export function visibleText(root: Element): string {
   const parts: string[] = [];
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => (isGhostHost(node) ? NodeFilter.FILTER_REJECT : node.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+  });
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const parent = node.parentElement;
     if (parent !== null && shown(parent) && node.textContent !== null) parts.push(node.textContent);

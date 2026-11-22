@@ -10,9 +10,16 @@ export const SECTION_TITLES = {
   voice: 'Voice',
   text: 'Text size',
   contacts: 'Who to ask for help',
+  details: 'My details (kept on this computer)',
   trusted: 'Websites you trust',
   ai: 'AI helper',
+  timing: 'Offers and waits',
+  voiceMore: 'More about the voice',
 } as const;
+
+/** The closed box that holds the settings for the person who sets up the Ghost (task 27.2). */
+export const MORE_SETTINGS_SUMMARY = 'More settings';
+export const MORE_SETTINGS_HINT = 'These settings are for the person who sets up the Ghost.';
 
 /** The visible label of each control. */
 export const FIELD_LABELS = {
@@ -26,12 +33,35 @@ export const FIELD_LABELS = {
   name: 'Their name',
   email: 'Their email address',
   phone: 'Their phone number',
+  myFullName: 'Your full name',
+  myStreet: 'Your street address',
+  myCity: 'Your town or city',
+  myPostcode: 'Your postcode',
+  myPhone: 'Your phone number',
+  myEmail: 'Your email address',
   trustedSite: 'Add a website you trust, such as mybank.com',
   cloudApiKey: 'Your Gemini key',
+  cornerGhost: 'Ghost button on the page',
+} as const;
+
+/** The legend, hint, and radio labels for the Ghost button in the corner of a page (task 27.1). */
+export const CORNER_LEGEND = 'Ghost button on the page';
+export const CORNER_HINT = 'A small Ghost you can click any time you want help.';
+export const CORNER_LABELS = {
+  'bottom-right': 'Bottom right',
+  'bottom-left': 'Bottom left',
+  off: 'Off',
 } as const;
 
 /** Under the "use the computer's voice" checkbox (task 24.6). */
 export const LOCAL_VOICE_HINT = 'It sounds robotic. With this off, I stay quiet if that happens. My words stay on the screen.';
+
+/** The "My details" section (task 27.6): what it does, and the button that clears it. */
+export const DETAILS_HINT = 'I keep these on this computer only. I never send them to anyone. You can copy a detail when I point to a matching box.';
+export const REMOVE_DETAILS_LABEL = 'Remove all my details';
+export const REMOVE_DETAILS_QUESTION = 'Remove all your details from this computer?';
+export const REMOVE_DETAILS_YES = 'Yes, remove them';
+export const REMOVE_DETAILS_NO = 'No, keep them';
 
 /** The Trusted websites section's heading and its plain explanation (17.4). */
 export const TRUSTED_SITES_HINT = "I won't give address or brand-name warnings on these websites or on their pages.";
@@ -51,8 +81,15 @@ export const FIELD_MESSAGES = {
   name: 'The name can have at most 50 letters.',
   email: "The email address needs one @ and a dot after it. It can't have spaces.",
   phone: 'The phone number needs 7 to 15 digits. It may start with a plus sign and have spaces, dashes, dots, or brackets.',
+  myFullName: 'Your full name can have at most 100 characters.',
+  myStreet: 'Your street address can have at most 100 characters.',
+  myCity: 'Your town or city can have at most 100 characters.',
+  myPostcode: 'Your postcode can have at most 100 characters.',
+  myPhone: 'Your phone number needs 7 to 15 digits and at most 100 characters. It may start with a plus sign and have spaces, dashes, dots, or brackets.',
+  myEmail: "Your email address needs one @ and a dot after it, and at most 100 characters. It can't have spaces.",
   trustedSite: 'Type a website name, such as mybank.com. Leave out "https://", any slash, and spaces.',
   cloudApiKey: 'Paste the whole key. It has at least 30 characters and no spaces.',
+  cornerGhost: 'Choose bottom right, bottom left, or off.',
 } as const;
 
 /** The messages for a trusted website that is already on the list, or when the list is full (17.4). */
@@ -66,6 +103,47 @@ export const TEXT_SAMPLE = 'This is how big my words look.';
 
 /** Said in the status line after a value is saved. */
 export const SAVED_MESSAGE = 'Saved.';
+
+// The first-run welcome (task 27.3). It shows one step at a time at the top of this page.
+
+export const WELCOME_TITLE = 'Welcome to Kindly Ghost';
+/** "<n>" becomes the number of the step, from 1 to 5. */
+export const WELCOME_STEP_COUNT = 'Step <n> of 5';
+export const WELCOME_NEXT_LABEL = 'Next';
+export const WELCOME_BACK_LABEL = 'Back';
+export const WELCOME_SKIP_LABEL = 'Skip the welcome';
+export const WELCOME_DONE_LABEL = 'Done';
+/** The link at the bottom of this page that opens the welcome again. */
+export const WELCOME_AGAIN_LABEL = 'Show me the welcome again';
+/** The heading of each step. */
+export const WELCOME_STEP_TITLES = [
+  'Meet your Ghost',
+  'Text size',
+  'Read my words out loud',
+  'Who should I ask for help?',
+  'Pick my helper',
+] as const;
+/** Step 1: three short sentences. */
+export const WELCOME_HELLO = 'Hello, I am your Ghost. I help you use websites. It is OK to skip any step.';
+export const WELCOME_TEXT_HINT = 'Pick a size that is easy to read. The sample below shows it.';
+export const WELCOME_VOICE_HINT = 'I can say my words out loud. You can hear a sample first.';
+export const WELCOME_HEAR_LABEL = 'Hear a sample';
+/** What the sample says out loud. */
+export const WELCOME_SAMPLE_SPEECH = 'Hello. I am your Ghost.';
+export const WELCOME_SPEAKING = 'I am saying it now.';
+export const WELCOME_NO_VOICE = "This computer has no voice that I can use. That's OK. My words stay on the screen.";
+export const WELCOME_CONTACTS_HINT = 'This is someone you trust. You can leave these boxes empty.';
+/** Step 5 radio labels. */
+export const WELCOME_HELPER_LABELS = {
+  'on-device': 'AI on this computer',
+  cloud: 'Gemini, the online AI from Google',
+} as const;
+/** The hint under the first step 5 choice. Chrome's own AI may answer, and simple rules take over when it cannot run. */
+export const WELCOME_ON_DEVICE_HINT = "If it can't run here, I use simple rules.";
+export const WELCOME_HELPER_HINT = 'You can change this later, under "More settings".';
+/** The last panel, after step 5. */
+export const WELCOME_FINAL_TITLE = 'You are ready';
+export const WELCOME_FINAL_TEXT = 'All set. Open a website and click the Ghost in the corner when you want help.';
 
 // The AI helper section (7.1, 7.4, 7.7 to 7.10, 7.13, 7.16).
 
@@ -124,7 +202,7 @@ export const CHECK_AGAIN_LABEL = 'Check again';
 export const DIAGNOSIS_STEPS = {
   'old-chrome': 'Your Chrome is version <version>. The AI needs version 138 or newer. Update Chrome, then check again.',
   missing:
-    "Your Chrome doesn't have the AI turned on. Type each of these two addresses in the address bar and choose \"Enabled\". Then restart Chrome.",
+    'Your Chrome doesn\'t have the AI turned on. Click "Copy it" below and paste the address in the address bar. Find "Prompt API" and choose "Enabled". Then restart Chrome.',
   // Chrome's answer "unavailable" does not say why, so this never names a cause (task 24.5).
   unavailable: "Chrome says it can't run the AI here. That may not be true for your computer.",
   downloadable: 'The AI is not on this computer yet. Click "Download the AI" to get it.',
@@ -132,28 +210,29 @@ export const DIAGNOSIS_STEPS = {
   available: 'The AI is ready. Click "Try just the AI on this computer" to see it work.',
   error: "I couldn't check the AI. Restart Chrome, then click \"Check again\".",
 } as const;
-/** After the two addresses, when Chrome has no AI. */
+/** After the address, when Chrome has no AI. */
 export const MISSING_AFTER = 'After Chrome restarts, come back here and click "Check again".';
 
-// When Chrome says "unavailable" (task 24.5). Chrome's own pages say only that the device or the
-// options are not supported. The two flags and the component step come from the community
-// instructions in docs/on-device-ai.md, not from Chrome's current pages. They are for a person who
-// has never seen a flag (task 24.7), so each step is one action, and menu and button names are in
-// quotes. Step 1 and step 6 show an address with a "Copy it" button under them, because Chrome
-// blocks links to its own pages. "<paste>" becomes one of the PASTE_KEYS.
+// When Chrome says "unavailable" (task 24.5, 27.9). Chrome's own pages say only that the device or
+// the options are not supported. The two settings below are the ones in the Chrome flags list of the
+// user's own Chrome (docs/on-device-ai.md), by title and by menu choice. They are for a person who
+// has never seen a flag (task 24.7), so menu and button names are in quotes. Step 1 and step 3
+// show an address with a "Copy it" button under them, because Chrome blocks links to its own
+// pages. "<paste>" becomes one of the PASTE_KEYS.
 export const UNAVAILABLE_SUMMARY = 'Show me how';
 export const FLAG_EXPLAINER = 'A flag is a hidden Chrome setting.';
 export const UNAVAILABLE_STEPS = [
-  'Click "Copy it" next to the first address below.',
-  'Open a new tab in Chrome.',
-  'Click the address bar at the top. Paste with <paste>, then press Enter.',
-  'A page of settings opens. The setting I want is at the top, with a menu on its right that says "Default".',
-  'Choose "Enabled BypassPerfRequirement" in that menu.',
-  'Do the same with the second address below, and choose "Enabled".',
-  'Click the blue "Relaunch" button at the bottom of the page.',
-  'Open a new tab, type "chrome://components" in the address bar, and press Enter. Find "Optimization Guide On Device Model" and click "Check for update".',
-  'Come back to Kindly Ghost settings and click "Check again".',
+  'Click "Copy it" under the first address below. Open a new tab in Chrome and click the address bar at the top. Paste with <paste>, then press Enter.',
+  'Find the setting titled "Prompt API". Choose "Enabled" from the menu on its right.',
+  'Do the same with the second address below. Find "Enable optimization guide debug logs" and choose "Enabled". This only makes Chrome write down why. It does not turn the AI on.',
+  'Click the "Relaunch" button at the bottom of the page.',
+  'Open a new tab, type "chrome://on-device-internals" in the address bar, and press Enter. Look for the model status and the event log. Then come back to Kindly Ghost settings and click "Check again".',
 ] as const;
+/** After the steps. These names came from one Chrome and Chrome changes them, so the title is what to look for. */
+export const FLAG_NAMES_NOTE = 'These names came from this Chrome, and Chrome changes them, so look for the setting title if an address does not work.';
+/** A work or school policy may turn the AI off (task 27.9; docs/on-device-ai.md). The two names are quoted so the check counts each as one word. */
+export const POLICY_NOTE =
+  'If your computer belongs to work or school, they may have turned this AI off. You can look at "chrome://policy" and search for "GenAILocalFoundationalModelSettings". If its value is 1, the AI is turned off, and only the person who runs your computer can change it.';
 /** How to paste, by computer. "both" is for a computer that is not known to be a Mac or Windows. */
 export const PASTE_KEYS = {
   mac: 'Command V',
@@ -166,9 +245,9 @@ export const STATED_NEEDS =
   "Chrome's stated needs: 22 gigabytes of free space on your drive. It also lists a graphics chip with more than 4 gigabytes of memory. Or it lists 16 gigabytes of memory and 4 processor cores.";
 export const STATED_NEEDS_NOTE = "I can't tell if any of these is the problem.";
 
-/** The "Copy it" buttons next to the two addresses. The name says which address, and starts with the visible word. */
+/** The "Copy it" buttons next to the addresses. The name says which address, and starts with the visible word. */
 export const COPY_LABEL = 'Copy it';
-export const COPY_NAMES = ['Copy it: the first address', 'Copy it: the second address'] as const;
+export const COPY_NAMES = ['Copy it: the first address', 'Copy it: the second address', 'Copy it: the policy page address', 'Copy it: the policy name'] as const;
 export const COPIED_MESSAGE = 'Copied it.';
 export const COPY_FAILED = "I couldn't copy it. You can select the address and copy it yourself.";
 

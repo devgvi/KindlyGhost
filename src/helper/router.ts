@@ -4,12 +4,14 @@
 import { SAFETY_NOTES } from '../shared/constants.ts';
 import type { AnswerNote, CloudProblem, HelpRequestMessage, HelpResult } from '../shared/messages.ts';
 import type { GuidanceStep, ModelLocation, OnDeviceStatus, OutlineField, PageOutline, PageSummary, QuestionTarget, QuestionTurn } from '../shared/types.ts';
+import { cleanSelection } from '../shared/redact.ts';
 import { matchesWordList } from '../shared/words.ts';
 import { summaryText } from './answers.ts';
 import { helpDeadline, providerChain, runChain } from './chain.ts';
 import { cloudProblemOf, isSlowProblem } from './cloud-problem.ts';
 import { groundSteps, groundTarget, targetFromQuote } from './grounding.ts';
 import type { ModelProvider, StepsAnswer, SummaryAnswer } from './provider.ts';
+import { cleanFacts } from './safety.ts';
 import { AUTOFILL_HINT } from './text.ts';
 
 /** The Page_Summary, with the Safety_Note for the first Sensitive_Field or Payment_Field in page order (6.5). */
@@ -111,7 +113,13 @@ export async function answerHelp(message: HelpRequestMessage, context: HelpConte
     ({ type: 'help-result', requestId, ...(cloudProblem === undefined ? {} : { cloudProblem }) });
   if (message.task === 'question') {
     // The content script cleaned the question, and helperPrompt() cleans it again (task 23.1).
-    const question = { question: typeof message.question === 'string' ? message.question : '', history: Array.isArray(message.history) ? message.history.filter(isTurn) : [] };
+    // A selection (task 27.5) is cleaned again here, and goes only to an AI in the chain: the Local_Fallback ignores it.
+    const selection = cleanSelection(message.selection);
+    const question = {
+      question: typeof message.question === 'string' ? message.question : '',
+      history: Array.isArray(message.history) ? message.history.filter(isTurn) : [],
+      ...(selection === '' ? {} : { selection }),
+    };
     const result = await runChain('question', outline, chain, deadline, onError, question);
     // The Local_Fallback's sentence about turning an AI on is only for a chain with no AI in it.
     // When an AI was tried and none answered, the bubble says so plainly instead (task 23.9).
@@ -121,6 +129,23 @@ export async function answerHelp(message: HelpRequestMessage, context: HelpConte
     }
     const target = targetFor(result.answer.target, outline, result.answer.answer);
     return { ...head(), ok: true, task: 'question', answer: result.answer.answer, ...(target === null ? {} : { target }), answeredBy: result.provider, ...noteOf(result) };
+  }
+  if (message.task === 'safety') {
+    // Only AI answers count here. The no-AI result is built by the content script from the facts (task 27.4).
+    const ai = chain.filter((provider) => provider.name !== 'local-fallback');
+    const result = ai.length === 0 ? null : await runChain('safety', outline, ai, deadline, onError, { question: '', history: [], facts: cleanFacts(message.facts) });
+    if (!result) return { ...head(), ok: false };
+    const { verdict, summary, signs } = result.answer;
+    return {
+      ...head(),
+      ok: true,
+      task: 'safety',
+      verdict,
+      summary,
+      signs: signs.map(({ sign, evidence }) => ({ sign, quote: evidence })),
+      answeredBy: result.provider,
+      ...noteOf(result),
+    };
   }
   if (message.task === 'summary') {
     const result = await runChain('summary', outline, chain, deadline, onError);

@@ -7,7 +7,8 @@ import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { manifest } from '../../manifest.config.ts';
-import { FALLBACK_PURPOSE, FALLBACK_QUESTION, FALLBACK_READING, HELPER_INSTRUCTIONS, REWRITE_INSTRUCTIONS, TASK_INSTRUCTIONS, fallbackAfterDialog, fallbackStep, fallbackWants, type FallbackStep } from '../../src/helper/text.ts';
+import { ASK_SELECTION_TITLE } from '../../src/background/text.ts';
+import { FALLBACK_PURPOSE, FALLBACK_QUESTION, FALLBACK_READING, HELPER_INSTRUCTIONS, REWRITE_INSTRUCTIONS, SELECTION_INSTRUCTIONS, TASK_INSTRUCTIONS, fallbackAfterDialog, fallbackStep, fallbackWants, type FallbackStep } from '../../src/helper/text.ts';
 import * as panelText from '../../src/panel/text.ts';
 import { OK_LABEL, RESTRICTED_MESSAGE } from '../../src/popup/text.ts';
 import * as constants from '../../src/shared/constants.ts';
@@ -17,7 +18,8 @@ import * as uiText from '../../src/ui/text.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 // "AI" appears in the AI helper labels that task 21.2 names, such as "AI on this computer".
-const ALLOWED_CAPITALS = new Set(['OK', 'ID', 'PIN', 'AI']);
+// "API" is only in the quoted title of Chrome's own setting, "Prompt API" (task 27.9), which the User must find by that name.
+const ALLOWED_CAPITALS = new Set(['OK', 'ID', 'PIN', 'AI', 'API']);
 
 function textFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -69,13 +71,15 @@ describe('every string in the Built_In_Text files', () => {
   });
 });
 
-const brand = (text: string): string => text.replace('<brand>', 'PayPal');
+const brand = (text: string): string => text.replace('<brand>', 'PayPal').replace('<method>', 'a wire transfer');
 const STEP_KINDS: FallbackStep[] = ['close-dialog', 'fix', 'type', 'email', 'password', 'choose', 'choose-many', 'tick', 'radio', 'submit'];
 
 /** The fixed sentences, by name. Each is checked on its own. */
 const SENTENCES: [string, string][] = [
   ['manifest description', manifest.description],
   ['command description', manifest.commands['summon-ghost'].description],
+  ['explain command description', manifest.commands['explain-selection'].description],
+  ['context menu title', ASK_SELECTION_TITLE],
   ...Object.entries(uiText).flatMap(([name, text]): [string, string][] => (typeof text === 'string' ? [[name, text]] : [])),
   ...Object.entries(uiText.BUTTON_LABELS).map(([key, text]): [string, string] => [`button ${key}`, text]),
   ...Object.entries(uiText.ANSWERED_BY_LABELS).map(([key, text]): [string, string] => [`answered by ${key}`, text]),
@@ -89,6 +93,16 @@ const SENTENCES: [string, string][] = [
     text.replace('<code>', '400').replace('<said>', '"Bad request"'),
   ]),
   ...Object.entries(uiText.CLOUD_REJECTED_TEXT).map(([key, text]): [string, string] => [`cloud rejected ${key}`, text]),
+  ...Object.entries(uiText.SAFETY_VERDICT_LINES).map(([key, text]): [string, string] => [`safety verdict ${key}`, text]),
+  ...Object.entries(uiText.SAFETY_KNOWN_SIGN_TEXT).map(([key, text]): [string, string] => [`safety known sign ${key}`, text.replace('<method>', 'gift cards')]),
+  ...Object.entries(uiText.SAFETY_SIGN_TEXT).map(([key, text]): [string, string] => [`safety sign ${key}`, text.replace('<brand>', 'PayPal')]),
+  ...Object.keys(uiText.DETAIL_NAMES).map((key): [string, string] => [`detail ${key}`, uiText.detailLabel(key as keyof typeof uiText.DETAIL_NAMES)]),
+  ...Object.keys(uiText.DETAIL_NAMES).map((key): [string, string] => [`copy detail ${key}`, `${uiText.copyDetailLabel(key as keyof typeof uiText.DETAIL_NAMES)}.`]),
+  ['detail copy failed', uiText.DETAIL_COPY_FAILED_MESSAGE],
+  ['detail copied', uiText.DETAIL_COPIED_MESSAGE],
+  ['details hint', panelText.DETAILS_HINT],
+  ['remove details', `${panelText.REMOVE_DETAILS_QUESTION} ${panelText.REMOVE_DETAILS_LABEL}.`],
+  ...(['myFullName', 'myStreet', 'myCity', 'myPostcode', 'myPhone', 'myEmail'] as const).map((key): [string, string] => [`details message ${key}`, panelText.FIELD_MESSAGES[key]]),
   ['pressToReach', uiText.pressToReach('Alt+Shift+H')],
   ['lookForLabel', uiText.lookForLabel('Pay now')],
   ['backToLabel', uiText.backToLabel('Type your email address')],
@@ -113,6 +127,7 @@ const SENTENCES: [string, string][] = [
   ...STEP_KINDS.map((kind): [string, string] => [`step ${kind}`, fallbackStep(kind, 'Continue')]),
   ...HELPER_INSTRUCTIONS.split('\n').map((line, i): [string, string] => [`helper rule ${i + 1}`, line]),
   ...Object.entries(TASK_INSTRUCTIONS).flatMap(([task, text]) => text.split('\n').map((line, i): [string, string] => [`${task} rule ${i + 1}`, line])),
+  ...SELECTION_INSTRUCTIONS.split('\n').map((line, i): [string, string] => [`selection rule ${i + 1}`, line]),
   ...REWRITE_INSTRUCTIONS.replace('<grade>', '9.6').split('\n').map((line, i): [string, string] => [`rewrite rule ${i + 1}`, line]),
 ];
 

@@ -4,7 +4,7 @@
 // shape is defined once, as a type and as the JSON schema that the Prompt API takes as
 // `responseConstraint` and Gemini takes as `responseJsonSchema`.
 import { MAX_STEPS } from '../shared/constants.ts';
-import type { HelperName, HelpTask, PageOutline, QuestionTurn } from '../shared/types.ts';
+import type { HelperName, HelpTask, PageOutline, QuestionTurn, SafetyFacts, SafetyVerdict } from '../shared/types.ts';
 
 export interface ModelProvider {
   readonly name: HelperName;
@@ -38,6 +38,17 @@ export interface QuestionInput {
   history: readonly QuestionTurn[];
   /** Set only in the one retry of an answer whose evidence was not in the outline (task 23.8). */
   retry?: 'evidence';
+  /**
+   * For the `question` task only (task 27.5): the words the User selected on the Page and chose to
+   * ask about. Each provider cleans it again with cleanSelection(), and no answer or cache holds it.
+   */
+  selection?: string;
+  /**
+   * For the `safety` task only (task 27.4): the facts from the content script's detectors. The
+   * task has no question, so `question` is '' and `history` is empty. This input is the one
+   * extra argument that every provider already takes, so the facts need no new plumbing.
+   */
+  facts?: SafetyFacts;
 }
 
 /**
@@ -65,11 +76,24 @@ export interface StepsAnswer {
   steps: { selector: string; instruction: string }[];
 }
 
+/**
+ * The answer to "Is this safe?" (task 27.4): a verdict, a summary of at most 3 sentences and
+ * SAFETY_SUMMARY_WORDS_MAX words that says what to do next, and up to SAFETY_SIGNS_MAX signs. Each
+ * sign is one plain sentence of at most SAFETY_SIGN_WORDS_MAX words, with a short quote from the
+ * outline as its evidence.
+ */
+export interface SafetyAnswer {
+  verdict: SafetyVerdict;
+  summary: string;
+  signs: { sign: string; evidence: string }[];
+}
+
 /** The answer type of each task. */
 export interface AnswerOf {
   summary: SummaryAnswer;
   steps: StepsAnswer;
   question: QuestionAnswer;
+  safety: SafetyAnswer;
 }
 
 /** Any task's answer. */
@@ -77,7 +101,7 @@ export type AnyAnswer = AnswerOf[HelpTask];
 
 /** The part of JSON Schema that the answer schemas use, which the Prompt API and Gemini both support. */
 export type JsonSchema =
-  | { readonly type: 'string' }
+  | { readonly type: 'string'; readonly enum?: readonly string[] }
   | { readonly type: 'array'; readonly items: JsonSchema; readonly maxItems?: number }
   | {
       readonly type: 'object';
@@ -88,6 +112,15 @@ export type JsonSchema =
 
 /** The most words in a question answer's `evidence` (task 23.7). */
 export const EVIDENCE_WORDS_MAX = 12;
+
+/** The limits of a safety answer (task 27.4). */
+export const SAFETY_SIGNS_MAX = 3;
+export const SAFETY_SIGN_WORDS_MAX = 20;
+export const SAFETY_SUMMARY_SENTENCES_MAX = 3;
+export const SAFETY_SUMMARY_WORDS_MAX = 40;
+
+/** The four verdicts, in the order that the schema lists them. */
+export const SAFETY_VERDICTS: readonly SafetyVerdict[] = ['looks-ok', 'be-careful', 'looks-like-a-scam', 'not-sure'];
 
 const TEXT: JsonSchema = { type: 'string' };
 
@@ -121,6 +154,26 @@ export const ANSWER_SCHEMAS: Readonly<Record<HelpTask, JsonSchema>> = {
     // The evidence comes first, so the model quotes the page before it writes its answer.
     properties: { evidence: TEXT, answer: TEXT, target: TEXT },
     required: ['evidence', 'answer'],
+    additionalProperties: false,
+  },
+  safety: {
+    type: 'object',
+    properties: {
+      verdict: { type: 'string', enum: SAFETY_VERDICTS },
+      summary: TEXT,
+      signs: {
+        type: 'array',
+        maxItems: SAFETY_SIGNS_MAX,
+        items: {
+          type: 'object',
+          // The quote comes first in each sign, so the model finds it on the page before it writes the sign.
+          properties: { evidence: TEXT, sign: TEXT },
+          required: ['evidence', 'sign'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['verdict', 'summary', 'signs'],
     additionalProperties: false,
   },
 };

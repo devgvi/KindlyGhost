@@ -263,6 +263,16 @@
         "executionId": "a5269ad5-3c48-43f8-84a2-13e2a5ca8531",
         "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
         "timestamp": 1794786015933
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795366674383
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795367087328
       }
     ],
     "4.4 Detect Repeated_Error": [
@@ -2505,6 +2515,183 @@
         "executionId": "fff3a489-f43c-4eff-8b59-f6cbe913c814",
         "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
         "timestamp": 1795284134587
+      }
+    ],
+    "27.1 Add a small Ghost button in the page corner": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346069655
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346073985
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346547107
+      }
+    ],
+    "27.2 Split the settings page into Simple and Advanced": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346069702
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346547726
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795350121996
+      }
+    ],
+    "27.3 Add a first-run welcome": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346069745
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795350122209
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795351750652
+      }
+    ],
+    "27.4 Add an \"Is this safe?\" check": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346069799
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795351750787
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795356832800
+      }
+    ],
+    "27.5 Add \"Ask the Ghost about this\" for selected text": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346069837
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795356832870
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795362491232
+      }
+    ],
+    "27.6 Add a \"My details\" copy card": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346069882
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795362491304
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795363726565
+      }
+    ],
+    "27.7 Give the Ghost moods, and a clearer microphone button": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346069917
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795363726694
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795364246721
+      }
+    ],
+    "27.8 Add three rule-based scam warnings": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346069985
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795364246840
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795364883274
+      }
+    ],
+    "27.9 Update the README and the Kiro write-up": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346070025
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795364883518
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795365459466
+      }
+    ],
+    "27.10 Add the new features to the demo video": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795346070067
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795365459528
+      },
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795366660926
+      }
+    ],
+    "27. Everyday usability and new kinds of help": [
+      {
+        "executionId": "a3fe08cc-537c-4876-a2cb-7983f2703651",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795366660988
       }
     ]
   }

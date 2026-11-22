@@ -15,9 +15,11 @@
 // removes a dialog that holds it.
 import { setGhostHost } from '../shared/ghost-host.ts';
 import { shadowRootModeFor } from './build-mode.ts';
+import type { CornerGhost } from '../shared/types.ts';
 import { createGhostSprite, type GhostState } from './ghost-sprite.ts';
 import { bubbleCapPx } from './bubble-cap.ts';
 import { OVERLAY_CSS, textSizeCss, uiFontPx } from './styles.ts';
+import { CORNER_BUTTON_NAME } from './text.ts';
 
 /**
  * The shadow root's mode. Release builds keep it closed, so Page scripts can't read into the
@@ -53,6 +55,12 @@ export interface OverlayRegions {
   readonly status: HTMLDivElement;
   /** The role="alert" live region for Scam_Warnings (task 15.1). Out of sight. */
   readonly alert: HTMLDivElement;
+  /**
+   * The small Ghost button in a corner of the Page (task 27.1), or null while the setting is
+   * 'off', when no button exists. It comes after the bubble, so it is the last Tab stop, and the
+   * styles hide it while the bubble is shown. It changes when the setting changes.
+   */
+  corner: HTMLButtonElement | null;
 }
 
 /** The host and its shadow root, before the host goes on the Page. */
@@ -87,6 +95,11 @@ export interface Overlay {
   setGhost(state: GhostState | null): void;
   /** Sets all Ghost_UI text to this Text_Size, a whole percentage from 100 to 200 (14.6). */
   setTextSize(textSize: number): void;
+  /**
+   * Shows the small Ghost button in a corner, moves it, or removes it with 'off' (task 27.1). The
+   * button is made again only when it did not exist, and it never takes focus by itself.
+   */
+  setCornerGhost(corner: CornerGhost): void;
   /** Takes the host off the Page and stops following the Page. The overlay can't be used again. */
   stop(): void;
 }
@@ -100,6 +113,10 @@ export interface OverlayOptions {
    * Page, so the new instance's overlay takes its place. Defaults to always true.
    */
   isCurrent?: () => boolean;
+  /** The cornerGhost setting from TabSettings. Defaults to 'off'. */
+  cornerGhost?: CornerGhost;
+  /** Runs when the User presses the corner button. Content.ts asks the service worker for a Summon. */
+  onCornerPress?: () => void;
 }
 
 /**
@@ -138,7 +155,7 @@ function newRegion(className: string, hidden: boolean): HTMLDivElement {
  * Builds the host and its shadow root with every region and the styles, not yet on the Page.
  * The regions hold no text, and nothing in them has autofocus, so showing the host moves no focus.
  */
-export function buildOverlay(textSize: number): OverlayTree {
+export function buildOverlay(textSize: number, cornerGhost: CornerGhost = 'off', onCornerPress?: () => void): OverlayTree {
   // A div, not a custom element, so a Page that defines an element with the same name can't run
   // its own code on the host or give it a shadow root first.
   const host = newDiv();
@@ -159,6 +176,7 @@ export function buildOverlay(textSize: number): OverlayTree {
     content: newRegion('content', false),
     status: newRegion('live', false),
     alert: newRegion('live', false),
+    corner: null,
   };
   regions.status.setAttribute('role', 'status');
   regions.alert.setAttribute('role', 'alert');
@@ -169,7 +187,32 @@ export function buildOverlay(textSize: number): OverlayTree {
   ui.setAttribute('dir', 'ltr');
   ui.append(regions.spotlight, regions.ghost, regions.bubble, regions.status, regions.alert);
   root.append(ui);
+  placeCorner(regions, cornerGhost, onCornerPress);
   return { host, root, regions, sizeSheet };
+}
+
+/**
+ * Makes, moves, or removes the corner button (task 27.1). With 'off' no button exists. The button
+ * goes last among the overlay's parts, so it is the last Tab stop. It is a real <button> named for
+ * its action, with the still Ghost inside it for the eye only (the sprite is aria-hidden). A button
+ * that exists is only moved, so focus on it stays.
+ */
+export function placeCorner(regions: OverlayRegions, place: CornerGhost, onPress?: () => void): void {
+  if (place === 'off') {
+    regions.corner?.remove();
+    regions.corner = null;
+    return;
+  }
+  if (regions.corner === null) {
+    const button = document.createElementNS(HTML_NAMESPACE, 'button') as HTMLButtonElement;
+    button.type = 'button';
+    button.setAttribute('aria-label', CORNER_BUTTON_NAME);
+    button.append(createGhostSprite(document, 'idle', { still: true }));
+    if (onPress !== undefined) button.addEventListener('click', onPress);
+    regions.status.parentElement?.append(button);
+    regions.corner = button;
+  }
+  regions.corner.className = `corner ${place}`;
 }
 
 /**
@@ -179,11 +222,11 @@ export function buildOverlay(textSize: number): OverlayTree {
  * or XML file, which has no body. The Watcher still runs there, and an allowed offer that nothing
  * shows still counts against the Offer_Budget.
  */
-export function startOverlay({ textSize, isCurrent = () => true }: OverlayOptions): Overlay | null {
+export function startOverlay({ textSize, isCurrent = () => true, cornerGhost = 'off', onCornerPress }: OverlayOptions): Overlay | null {
   const rootElement: Element | null = document.documentElement;
   const htmlPage = rootElement === null || rootElement.namespaceURI === HTML_NAMESPACE;
   if (!htmlPage || !('showPopover' in HTMLElement.prototype)) return null;
-  const { host, root, regions, sizeSheet } = buildOverlay(textSize);
+  const { host, root, regions, sizeSheet } = buildOverlay(textSize, cornerGhost, onCornerPress);
   setGhostHost(host);
 
   const listeners = new AbortController();
@@ -224,6 +267,15 @@ export function startOverlay({ textSize, isCurrent = () => true }: OverlayOption
     },
     { signal: listeners.signal },
   );
+  // The corner button hides in full screen, and shows again when it ends (task 27.1). It hides
+  // at once from the event, and place() sets it again for a full-screen element that only the prefixed event reports.
+  const syncCorner = (): void => {
+    if (regions.corner !== null) regions.corner.hidden = Boolean(document.fullscreenElement);
+  };
+  for (const type of ['fullscreenchange', 'webkitfullscreenchange']) {
+    document.addEventListener(type, syncCorner, { capture: true, signal: listeners.signal });
+  }
+  syncCorner();
   // The bubble's greatest height follows the window and the Text_Size (task 26.4). The custom
   // property is set through the style object, which a Page's Content Security Policy allows.
   let fontPx = uiFontPx(textSize);
@@ -304,6 +356,7 @@ export function startOverlay({ textSize, isCurrent = () => true }: OverlayOption
     }
     if (focused instanceof HTMLElement && root.activeElement !== focused) focused.focus({ preventScroll: true });
     watchTree();
+    syncCorner();
     // A Page script that runs on the host's beforetoggle event can remove the host again.
     if (!host.isConnected) schedule();
   }
@@ -398,6 +451,10 @@ export function startOverlay({ textSize, isCurrent = () => true }: OverlayOption
       if (stopped || state === ghostState) return;
       ghostState = state;
       showGhost();
+    },
+    setCornerGhost(place) {
+      placeCorner(regions, place, onCornerPress);
+      syncCorner();
     },
     setTextSize(size) {
       sizeSheet.replaceSync(textSizeCss(size));

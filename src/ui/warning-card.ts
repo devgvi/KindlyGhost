@@ -8,16 +8,20 @@
 // Each card has an actions row that holds its dismiss button. The Ask_Someone_Button (task 12.1)
 // goes in the same row through the `onShown` option.
 import { WARNING_TEXT } from '../shared/constants.ts';
-import type { CoreWarningType } from '../shared/types.ts';
+import type { BuiltWarningType } from '../shared/types.ts';
 import type { OverlayRegions } from './overlay.ts';
 import { BUTTON_LABELS, pressToReach } from './text.ts';
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
-/** A Scam_Warning to show: its type and, for a lookalike-site warning, the brand's display name. */
+/**
+ * A Scam_Warning to show: its type, the brand's display name for a lookalike-site or brand-login
+ * warning, and for a scam-payment warning the way to pay that the page names, such as "gift cards".
+ */
 export interface WarningRequest {
-  readonly type: CoreWarningType;
+  readonly type: BuiltWarningType;
   readonly brand?: string;
+  readonly method?: string;
 }
 
 export interface WarningCard extends WarningRequest {
@@ -54,9 +58,9 @@ export interface WarningCards {
   stop(): void;
 }
 
-/** WARNING_TEXT for the type, with <brand> replaced by the brand's display name. */
-export function warningText({ type, brand }: WarningRequest): string {
-  return WARNING_TEXT[type].replaceAll('<brand>', brand ?? '');
+/** WARNING_TEXT for the type, with <brand> replaced by the brand's display name and <method> by the way to pay. */
+export function warningText({ type, brand, method }: WarningRequest): string {
+  return WARNING_TEXT[type].replaceAll('<brand>', brand ?? '').replaceAll('<method>', method ?? 'an unusual way');
 }
 
 export function startWarningCards({ regions, summonShortcut, onShown, onClosed, onBubbleShown }: WarningCardsOptions): WarningCards {

@@ -1,0 +1,42 @@
+<!doctype html>
+<!--
+  A made-up fake webmail page with a harmless newsletter, for the end-to-end tests and the dev browser
+  only (task 27.4). Never publish it: a local test server serves it. Same layout as scam-email.html.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Webmail: News from your library</title>
+    <style>
+      body { margin: 0; font: 16px/1.4 Arial, sans-serif; color: #1c1c1c; background: #f4f5f7; }
+      header { padding: 10px 16px; background: #2b5797; color: #fff; font-weight: bold; }
+      .layout { display: flex; min-height: calc(100vh - 44px); }
+      nav { width: 140px; padding: 12px; background: #e6e9ef; }
+      nav ul, .list ul { margin: 0; padding: 0; list-style: none; }
+      nav li { margin: 0 0 6px; }
+      nav li.active a { font-weight: bold; }
+      .list { width: 300px; padding: 12px; border-right: 1px solid #c9cdd6; background: #fff; }
+      .list li { margin: 0 0 8px; padding: 6px; border-bottom: 1px solid #e1e4ea; }
+      .list li.open { background: #e8f0fb; }
+      .list span { display: block; }
+      main { flex: 1; padding: 16px 24px; background: #fff; }
+      .meta { color: #444; }
+    </style>
+  </head>
+  <body>
+    <header>Webmail</header>
+    <div class="layout">
+      <nav aria-label="Folders"><ul><li class="active" aria-current="page"><a href="#inbox">Inbox</a></li><li><a href="#sent">Sent</a></li><li><a href="#drafts">Drafts</a></li><li><a href="#spam">Spam</a></li><li><a href="#trash">Trash</a></li></ul></nav>
+      <section class="list" aria-label="Messages"><ul><li class="open"><a href="#msg-0"><strong>Hilltop Library</strong> <span>News from your library this week</span></a></li><li><a href="#msg-1"><strong>Sam Taylor</strong> <span>Lunch on Friday?</span></a></li><li><a href="#msg-2"><strong>Garden Club</strong> <span>Spring plant sale</span></a></li></ul></section>
+      <main>
+        <article id="msg-0" aria-labelledby="subject">
+          <h1 id="subject">News from your library this week</h1>
+          <p class="meta">From: Hilltop Library &lt;news@hilltop-library.example&gt;</p>
+          <p>Hello. This week the library has a new book club on Tuesday at 2 pm. The reading room is open late on Thursday.</p>
+          <p>Children's story time is on Saturday morning. We hope to see you soon.</p>
+        </article>
+      </main>
+    </div>
+  </body>
+</html>

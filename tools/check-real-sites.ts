@@ -10,13 +10,17 @@
 //
 //   GEMINI_API_KEY=<your key> npm run check:real-sites [-- --sites <file>]
 //   npm run check:real-sites -- --outline-only [--sites <file>]
+//   npm run check:real-sites -- --rules-only [--sites <file>]
 //
 // --outline-only builds the outlines and prints their sizes and counts, and sends nothing to Google.
+// --rules-only does the same, and also runs the three rule-based scam checks of task 27.8 on each
+// outline's text (title, headings, text, dialogs, and the labels of buttons, links, and fields) and prints which fired. On ordinary sites none should.
 //
 // The outlines use OUTLINE_MAX_CHARS_CLOUD, as the content script does while Gemini is chosen.
 // Calls start about CALL_SPACING_MS apart, so a run does not hit Google's rate limit. Each answer
 // is scored (real-sites-score.ts): answered, on the question asked, and the right target where
-// the sites file expects one. The totals, and no answers, go to tools/real-sites-score.json.
+// the sites file expects one. The totals, and no answers, go to tools/real-sites-score.json, but only
+// after a run that asked questions of Gemini. The quick modes never write it.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +34,9 @@ import { makeCloudProvider } from '../src/helper/cloud-run.ts';
 import { groundTarget, targetFromQuote } from '../src/helper/grounding.ts';
 import type { ModelProvider, QuestionAnswer } from '../src/helper/provider.ts';
 import { helpDeadline, runChain } from '../src/helper/run-chain.ts';
+import { oneTimeCode } from '../src/scam/stretch/one-time-code.ts';
+import { pressureLanguage } from '../src/scam/stretch/pressure-language.ts';
+import { scamPayment } from '../src/scam/stretch/scam-payment.ts';
 import { OUTLINE_MAX_CHARS_CLOUD } from '../src/shared/constants.ts';
 import { cleanQuestion } from '../src/shared/redact.ts';
 import type { PageOutline } from '../src/shared/types.ts';
@@ -56,19 +63,21 @@ const BUNDLE_NAME = 'KindlyOutline';
 interface Options {
   sites: string;
   outlineOnly: boolean;
+  rulesOnly: boolean;
 }
 
 function readOptions(args: readonly string[]): Options {
-  const options: Options = { sites: DEFAULT_SITES, outlineOnly: false };
+  const options: Options = { sites: DEFAULT_SITES, outlineOnly: false, rulesOnly: false };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--outline-only') options.outlineOnly = true;
+    else if (arg === '--rules-only') options.rulesOnly = true;
     else if (arg === '--sites') {
       const file = args[index + 1];
       if (file === undefined) throw new Error('--sites needs a file name, such as --sites tools/real-sites.txt');
       options.sites = file;
       index += 1;
-    } else throw new Error(`Unknown option ${arg}. Use --sites <file> and --outline-only.`);
+    } else throw new Error(`Unknown option ${arg}. Use --sites <file>, --outline-only, and --rules-only.`);
   }
   return options;
 }
@@ -146,6 +155,18 @@ function outlineCounts(outline: PageOutline): string {
   ].join(', ');
 }
 
+/** Which of the three rule-based scam checks fire on the outline's text. A password or card field in a form counts for the pressure check. */
+function firedRules(outline: PageOutline): string[] {
+  const labels = [...outline.buttons, ...outline.links, ...outline.forms.flatMap((form) => [...form.fields, ...form.buttons])].map((control) => control.label);
+  const text = [outline.title, ...outline.headings.map((heading) => heading.text), ...outline.text, ...outline.dialogs.map((dialog) => dialog.text), ...labels].join('\n');
+  const payment = scamPayment(text);
+  const credentialField = outline.forms.some((form) => form.fields.some((field) => field.kind !== null));
+  const fired: string[] = [];
+  if (payment.fired) fired.push(`scam-payment (${payment.detail ?? ''})`);
+  if (oneTimeCode(text).fired) fired.push('one-time-code');
+  if (pressureLanguage(text, { credentialField, paymentFired: payment.fired }).fired) fired.push('pressure-language');
+  return fired;
+}
 interface Tally {
   kept: number;
   rewrites: number;
@@ -258,7 +279,7 @@ async function ask(
 async function main(): Promise<void> {
   const options = readOptions(process.argv.slice(2));
   const key = (process.env.GEMINI_API_KEY ?? '').trim();
-  if (!options.outlineOnly && key === '') {
+  if (!options.outlineOnly && !options.rulesOnly && key === '') {
     printHelp();
     process.exitCode = 1;
     return;
@@ -277,7 +298,7 @@ async function main(): Promise<void> {
   };
   const tally: Tally = { kept: 0, rewrites: 0, evidenceRejections: 0, unchecked: 0, keptAbove: 0, tooHard: 0, slow: 0, rejections: new Map(), times: [], scores: [] };
 
-  console.log(options.outlineOnly ? 'Real-site outline check (nothing is sent to Google)' : 'Real-site question check with Gemini');
+  console.log(options.outlineOnly || options.rulesOnly ? 'Real-site outline check (nothing is sent to Google)' : 'Real-site question check with Gemini');
   // The full Chromium build, as in tests/e2e/fixtures.ts, which the e2e setup installs.
   const browser = await chromium.launch({ headless: true, channel: 'chromium' });
   try {
@@ -298,7 +319,11 @@ async function main(): Promise<void> {
           continue;
         }
         console.log(`  Outline of ${outline.domain}: ${outlineCounts(outline)}`);
-        if (options.outlineOnly) continue;
+        if (options.rulesOnly) {
+          const fired = firedRules(outline);
+          console.log(`  Rule-based scam checks that fired: ${fired.length === 0 ? 'none' : fired.join(', ')}`);
+        }
+        if (options.outlineOnly || options.rulesOnly) continue;
         console.log('');
         for (const question of questionsFor(entry)) {
           model = '(none)';
@@ -311,7 +336,7 @@ async function main(): Promise<void> {
   } finally {
     await browser.close();
   }
-  if (options.outlineOnly) return;
+  if (options.outlineOnly || options.rulesOnly) return;
 
   const asked = tally.times.length;
   const average = asked === 0 ? 0 : Math.round(tally.times.reduce((sum, ms) => sum + ms, 0) / asked);
@@ -334,6 +359,11 @@ async function main(): Promise<void> {
   console.log(`  On the question asked: ${totals.onTopic} of ${totals.questions}`);
   console.log(`  Right target: ${totals.rightTargets} of ${totals.targetsExpected}`);
   console.log(`  Expectations met: ${totals.expectationsMet} of ${totals.expectations}`);
+  // Only a run that asked questions leaves a score file. The quick modes returned above, and a run where no site opened has nothing to score.
+  if (asked === 0) {
+    console.log(`  No questions were asked, so ${SCORE_FILE} was not changed.`);
+    return;
+  }
   await writeFile(SCORE_FILE, `${JSON.stringify({ date: new Date().toISOString(), sites: options.sites, ...totals, averageMs: average }, null, 2)}\n`);
   console.log(`  Saved the totals to ${SCORE_FILE}`);
 }

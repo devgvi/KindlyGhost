@@ -29,6 +29,9 @@ const VALID: Settings = {
   caregiver: { name: 'Sam', email: 'sam@example.com', phone: '+44 (20) 7946-0958' },
   trustedSites: ['mybank.com'],
   talkToMe: true,
+  cornerGhost: 'bottom-left',
+  welcomeDone: true,
+  myDetails: { fullName: 'Sam Lee', street: '1 High Street', city: 'Leeds', postcode: 'LS1 1AA', phone: '020 7946 0958', email: 'sam@example.com' },
 };
 
 it('starts with the install defaults (3.2, 7.2, 13.2)', () => {
@@ -45,6 +48,9 @@ it('starts with the install defaults (3.2, 7.2, 13.2)', () => {
     caregiver: { name: '', email: '', phone: '' },
     trustedSites: [],
     talkToMe: false,
+    cornerGhost: 'bottom-right',
+    welcomeDone: false,
+    myDetails: { fullName: '', street: '', city: '', postcode: '', phone: '', email: '' },
   });
 });
 
@@ -84,6 +90,7 @@ describe('readSettings', () => {
     ['abandonMs', 901_000],
     ['voiceOutput', 'yes'],
     ['quietMode', 1],
+    ['cornerGhost', 'top-left'],
     ['textSize', 99],
     ['textSize', 201],
     ['textSize', 150.5],
@@ -97,6 +104,11 @@ describe('readSettings', () => {
     expect(readSettings({ ...VALID, [key]: value })).toEqual(expected);
   });
 
+  it('fills a missing cornerGhost with the bottom right when an update finds settings saved before it existed (task 27.1)', () => {
+    const saved: Partial<Settings> = { ...VALID };
+    delete saved.cornerGhost;
+    expect(readSettings(saved).cornerGhost).toBe('bottom-right');
+  });
   it('uses On_Device_Model when no Model_Location is saved (7.2)', () => {
     const saved: Partial<Settings> = { ...VALID };
     delete saved.modelLocation;
@@ -163,6 +175,7 @@ describe('toTabSettings', () => {
       modelLocation: 'cloud',
       trustedSites: ['mybank.com'],
       talkToMe: true,
+      cornerGhost: 'bottom-left',
       summonShortcut: 'Alt+Shift+H',
     });
   });
@@ -176,6 +189,8 @@ describe('validateSetting', () => {
     ['hesitationMs', '15', 15_000],
     ['abandonMs', ' 900', 900_000],
     ['quietMode', true, true],
+    ['cornerGhost', 'off', 'off'],
+    ['cornerGhost', 'bottom-left', 'bottom-left'],
     ['name', '  Sam  ', 'Sam'],
     ['email', ' sam@example.com ', 'sam@example.com'],
     ['phone', ' +44 (20) 7946-0958 ', '+44 (20) 7946-0958'],
@@ -193,6 +208,7 @@ describe('validateSetting', () => {
     ['hesitationMs', '301'],
     ['abandonMs', '1e3'],
     ['voiceOutput', 'on'],
+    ['cornerGhost', 'top-left'],
     ['name', 'x'.repeat(51)],
     ['email', 'sam@example'],
     ['phone', '123456'],

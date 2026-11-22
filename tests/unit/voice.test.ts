@@ -165,6 +165,7 @@ describe('the microphone button in the Speech_Bubble', () => {
         questions.push(question);
         return 'failed';
       },
+      requestSafety: () => new Promise(() => undefined),
       cancel: () => undefined,
     };
     stopSpy = vi.fn<() => void>();
@@ -235,19 +236,25 @@ describe('the microphone button in the Speech_Bubble', () => {
   });
 });
 
+/** The page shows "Talk to me" apart from the AI helper section (task 27.2), so a test holds both in one box. */
+const withTalk = ({ section, talk }: ReturnType<typeof aiSection>): HTMLElement => {
+  const box = document.createElement('div');
+  box.append(talk, section);
+  return box;
+};
 describe('the "Talk to me" checkbox on the settings page', () => {
   afterEach(() => {
     Reflect.deleteProperty(navigator, 'mediaDevices');
     document.body.replaceChildren();
   });
   const section = (persist = vi.fn()) => {
-    const node = aiSection(document, { ...ON }, document.createElement('p'), persist);
+    const node = withTalk(aiSection(document, { ...ON }, document.createElement('p'), persist));
     document.body.append(node);
     return { box: node.querySelector('#setting-talkToMe') as HTMLInputElement, node, persist };
   };
 
   it('is disabled without Gemini, and a refused microphone keeps it off with a calm message', async () => {
-    const off = aiSection(document, { ...ON, modelLocation: 'on-device' }, document.createElement('p'), vi.fn());
+    const off = withTalk(aiSection(document, { ...ON, modelLocation: 'on-device' }, document.createElement('p'), vi.fn()));
     expect((off.querySelector('#setting-talkToMe') as HTMLInputElement).disabled).toBe(true);
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => Promise.reject(new DOMException('No', 'NotAllowedError')) } });
     const { box, node, persist } = section();

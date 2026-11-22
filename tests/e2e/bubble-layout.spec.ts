@@ -107,7 +107,7 @@ async function expectLayout(tab: Page): Promise<Layout> {
   expect(inside(layout.lastButton, layout.bubble), 'last button in the bubble').toBe(true);
   expect(overlap(layout.ghost, layout.bubble), 'the Ghost is clear of the bubble').toBe(false);
   expect(area(layout.bubble) + area(layout.ghost)).toBeLessThanOrEqual(MAX_COVER_FRACTION * area(layout.viewport));
-  expect(layout.buttons).toEqual([BUTTON_LABELS.send, BUTTON_LABELS.askSomeone, BUTTON_LABELS.next, BUTTON_LABELS.stop, BUTTON_LABELS.close]);
+  expect(layout.buttons).toEqual([BUTTON_LABELS.send, BUTTON_LABELS.safe, BUTTON_LABELS.askSomeone, BUTTON_LABELS.next, BUTTON_LABELS.stop, BUTTON_LABELS.close]);
   return layout;
 }
 
@@ -175,6 +175,7 @@ test('at Text_Size 200% in a window 320 px wide, the main text shows first and t
 /** Never published: only the local test server serves these pages. */
 const SCAM_PAGES = join(import.meta.dirname, '..', 'scam-pages');
 const LOOKALIKE_HOST = 'paypa1.com';
+const WEBMAIL_HOST = 'webmail.test';
 const KEY = `AIza${'k'.repeat(35)}`;
 const SIZES = [
   { width: 1280, height: 720 },
@@ -195,7 +196,7 @@ const layoutTest = test.extend<object, { scamPort: string }>({
 
 layoutTest.use({
   extensionDir: AXE_EXTENSION_DIR,
-  browserArgs: [`--host-resolver-rules=MAP ${LOOKALIKE_HOST} 127.0.0.1, MAP ${new URL(GEMINI_ORIGIN).host} ~NOTFOUND`],
+  browserArgs: [`--host-resolver-rules=MAP ${LOOKALIKE_HOST} 127.0.0.1, MAP ${WEBMAIL_HOST} 127.0.0.1, MAP ${new URL(GEMINI_ORIGIN).host} ~NOTFOUND`],
 });
 
 /**
@@ -320,6 +321,29 @@ for (const size of SIZES) {
     expect(result.scrollers.filter((line) => line.endsWith('scrolls'))).toEqual([]);
   });
 
+  layoutTest(`the "Is this safe?" result shows whole ${at}`, async ({ context, page, extensionId, serviceWorker, scamPort }) => {
+    await useRecordedGemini(context, page, extensionId, serviceWorker);
+    const tab = await openAt(context, size, `http://${WEBMAIL_HOST}:${scamPort}/scam-email.html`);
+    await pressSummonShortcut(serviceWorker, tab);
+    await expect(button(tab, BUTTON_LABELS.safe)).toBeVisible({ timeout: 15_000 });
+    await button(tab, BUTTON_LABELS.safe).click();
+    await expect(tab.locator('.main > p.verdict')).toBeVisible({ timeout: 15_000 });
+    await expect(tab.locator('.main > ul.signs > li')).toHaveCount(2);
+    const result = await clippedItems(tab);
+    expect(result.problems).toEqual([]);
+    expect(result.bubbleInViewport).toBe(true);
+    expect(result.ghostOnButton).toBe(false);
+    // The first line stays in view, with the help group and "Back" under it.
+    await button(tab, BUTTON_LABELS.close).focus();
+    const layout = await measure(tab);
+    expect(layout.mainScrollTop, 'the main part stays at its top').toBe(0);
+    expect(inside(layout.firstLine, layout.main), 'first line in the main part').toBe(true);
+    expect(inside(layout.lastButton, layout.viewport), 'last button in the viewport').toBe(true);
+    expect(inside(layout.lastButton, layout.lower), 'last button in the lower part').toBe(true);
+    expect(overlap(layout.ghost, layout.bubble), 'the Ghost is clear of the bubble').toBe(false);
+    expect(area(layout.bubble) + area(layout.ghost)).toBeLessThanOrEqual(MAX_COVER_FRACTION * area(layout.viewport));
+    expect(layout.buttons).toEqual([BUTTON_LABELS.send, BUTTON_LABELS.askSomeone, BUTTON_LABELS.back, BUTTON_LABELS.close]);
+  });
   layoutTest(`the Message_Preview shows whole ${at}`, async ({ context, page, extensionId, serviceWorker, scamPort }) => {
     await useRecordedGemini(context, page, extensionId, serviceWorker);
     const tab = await openAt(context, size, `http://${LOOKALIKE_HOST}:${scamPort}/phishing-login.html`);

@@ -330,7 +330,7 @@ None.
 
 1. WHEN a browser tab loads a Page whose domain is a Lookalike_Domain, THE Scam_Detector SHALL show the lookalike-site Scam_Warning "This site might not be the real <brand>. Close it and type the address yourself." no later than 1 second after the browser finishes parsing the Page's HTML document, with <brand> replaced by the name of the Brand_List brand that the domain resembles under the design document's Lookalike_Domain transformation rules.
 2. WHEN a browser tab loads a Page whose domain is a Real_Brand_Domain, THE Scam_Detector SHALL show zero lookalike-site Scam_Warnings for that Page, whatever any AI_Model answers about that Page.
-3. WHEN the Local_Scam_Rules match a Tech_Support_Scam_Pattern on a Page, THE Scam_Detector SHALL show the tech-support Scam_Warning "Real companies don't do this. Don't call the number. Close the tab." no later than 2 seconds after the Tech_Support_Scam_Pattern appears on the Page.
+3. WHEN the Local_Scam_Rules match a Tech_Support_Scam_Pattern on a Page, THE Scam_Detector SHALL show the tech-support Scam_Warning "This page might be a fake computer alert. Real companies don't do this. Close the tab and don't call the number." no later than 2 seconds after the Tech_Support_Scam_Pattern appears on the Page.
 4. THE Scam_Detector SHALL run the Local_Scam_Rules on each Page before making any AI_Model request about that Page.
 5. THE Scam_Detector SHALL run each domain check against the Brand_List bundled with the Ghost_Extension, without sending the Page's URL or domain over the network for that check.
 6. THE Scam_Detector SHALL make an AI_Model request about a Page only when the Local_Scam_Rules find an Ambiguous_Case on that Page.

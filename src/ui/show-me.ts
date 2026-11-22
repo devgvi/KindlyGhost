@@ -7,7 +7,8 @@
 import { onlyMatch } from '../helper/grounding.ts';
 import { ERROR_SETTLE_MS } from '../shared/constants.ts';
 import type { AnswerNote, CloudProblem } from '../shared/messages.ts';
-import type { GuidanceStep, HelperName, QuestionTarget } from '../shared/types.ts';
+import type { DetailKind, GuidanceStep, HelperName, QuestionTarget } from '../shared/types.ts';
+import { detailKindOf } from '../watcher/detail-field.ts';
 import { isFilled, type FieldElement } from '../watcher/fields.ts';
 import type { HelpOutcome, HelpRequester } from '../watcher/help-request.ts';
 import type { BubbleState, SpeechBubble } from './bubble.ts';
@@ -89,7 +90,15 @@ export interface ShowMeOptions {
   doc?: Document;
   /** Whether Gemini or the on-device AI is on, so a page error is explained by asking it (task 24.11). Without it, the fixed hint shows. */
   explainErrors?: () => boolean;
+  /**
+   * Asks the service worker for one of the User's own details, when a step's box matches its kind (task 27.6).
+   * It resolves to the saved detail, or to an empty string for none. Without it, no step shows a detail.
+   */
+  myDetail?: (kind: DetailKind) => Promise<string>;
 }
+
+/** The longest that a step waits for the service worker's reply about a detail. */
+const DETAIL_WAIT_MS = 1_000;
 
 /** An AI's explanation of one page error, kept so the same error text is asked about once per step. */
 interface Explained {
@@ -124,7 +133,7 @@ function isField(element: Element): element is FieldElement {
   return element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement;
 }
 
-export function startShowMe({ overlay, bubble, help, doc = document, explainErrors }: ShowMeOptions): ShowMe {
+export function startShowMe({ overlay, bubble, help, doc = document, explainErrors, myDetail }: ShowMeOptions): ShowMe {
   const { regions } = overlay;
   const view = doc.defaultView;
   let cursor: StepCursor<GuidanceStep> | null = null;
@@ -147,9 +156,11 @@ export function startShowMe({ overlay, bubble, help, doc = document, explainErro
   let pointed: { state: BubbleState; selector: string; element: Element } | null = null;
   let pointListeners: AbortController | null = null;
   let pointFrame: number | undefined;
+  // The number of the latest step that waits for a detail, so a reply for an older step is dropped (task 27.6).
+  let detailRequest = 0;
 
-  function notice(text: string, tryAgain: boolean): void {
-    bubble.show({ kind: 'notice', text, tryAgain });
+  function notice(text: string, tryAgain: boolean, done = false): void {
+    bubble.show({ kind: 'notice', text, tryAgain, ...(done ? { done: true as const } : {}) });
   }
 
   function clearPosition(): void {
@@ -163,6 +174,7 @@ export function startShowMe({ overlay, bubble, help, doc = document, explainErro
     if (cursor === null) return;
     cancelSettle();
     explanations.clear();
+    detailRequest++;
     cursor = null;
     current = null;
     paused = false;
@@ -214,7 +226,8 @@ export function startShowMe({ overlay, bubble, help, doc = document, explainErro
     // The Ghost goes under the bubble's real lower edge, with a small gap.
     const bubbleBottom = regions.bubble.getBoundingClientRect().bottom;
     Object.assign(regions.ghost.style, { left: `${ghostLeft}px`, top: `${Math.max(bubbleBottom, spot.top + bubbleBox.height) + GHOST_GAP}px`, right: 'auto', bottom: 'auto' });
-    overlay.setGhost(spot.point);
+    // The bubble sets the Ghost from its state and this direction, through the one mapping in moods.ts (task 27.7).
+    bubble.point(spot.point);
   }
 
   /** Removes the Spotlight from the element that answered a question. */
@@ -277,25 +290,55 @@ export function startShowMe({ overlay, bubble, help, doc = document, explainErro
    * a page error (task 24.11), the step shows again with the quote and the advice, and the AI's
    * explanation labels the answer in place of the helper that gave the steps.
    */
-  function highlight(step: GuidanceStep, element: Element, error?: { text: string; advice: string; explained?: Explained }): void {
+  function highlight(step: GuidanceStep, element: Element, error?: { text: string; advice: string; explained?: Explained }, fixed = false): void {
     if (!inView(element) && typeof element.scrollIntoView === 'function') {
       element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: overlay.reducedMotion ? 'instant' : 'smooth' });
     }
     // The autofill hint waits while a Scam_Warning card is shown, as the Page may be a scam (19.2).
     const warned = regions.warnings.childElementCount > 0;
     const labels = error?.explained ?? { answeredBy, cloudProblem, answerNote };
-    const state: BubbleState = {
+    const state: Extract<BubbleState, { kind: 'step' }> = {
       kind: 'step',
       step,
       ...(step.hint === undefined || warned || error !== undefined ? {} : { hint: step.hint }),
       ...(error === undefined ? {} : { error: { text: error.text, advice: error.advice } }),
+      ...(fixed ? { fixed: true as const } : {}),
       ...(labels.answeredBy === undefined ? {} : { answeredBy: labels.answeredBy }),
       ...(labels.cloudProblem === undefined ? {} : { cloudProblem: labels.cloudProblem }),
       ...(labels.answerNote === undefined ? {} : { answerNote: labels.answerNote }),
     };
     current = { state, step, element, ...(error === undefined ? {} : { errorText: error.text }) };
-    bubble.show(state);
-    draw();
+    const number = ++detailRequest;
+    const kind = error === undefined && !warned && myDetail !== undefined ? detailKindOf(element) : null;
+    if (kind === null || myDetail === undefined) {
+      bubble.show(state);
+      draw();
+      return;
+    }
+    // The step waits a moment for the User's own detail, so it is shown, announced, and read once (task 27.6).
+    let done = false;
+    const shown = (value: string): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (number !== detailRequest || current === null || current.state !== state || paused) return;
+      let next: BubbleState = state;
+      // The box may have been filled meanwhile. The detail takes the place of the autofill hint.
+      if (value !== '' && detailKindOf(element) === kind) {
+        next = { kind: 'step', step: state.step, detail: { kind, value } };
+        for (const key of ['error', 'fixed', 'answeredBy', 'cloudProblem', 'answerNote'] as const) {
+          if (state[key] !== undefined) Object.assign(next, { [key]: state[key] });
+        }
+        current.state = next;
+      }
+      bubble.show(next);
+      draw();
+    };
+    const timer = setTimeout(() => shown(''), DETAIL_WAIT_MS);
+    myDetail(kind).then(
+      (value) => shown(typeof value === 'string' ? value : ''),
+      () => shown(''),
+    );
   }
 
   /** A question was asked: the step's Spotlight goes, and the cursor stays where it is (task 24.9). */
@@ -323,17 +366,17 @@ export function startShowMe({ overlay, bubble, help, doc = document, explainErro
   }
 
   /** Moves on to the next step that still matches, or ends Show_Me_Mode with the 5.8 message. */
-  function advance(): void {
+  function advance(fixed = false): void {
     if (cursor === null) return;
     cancelSettle();
     explanations.clear();
     const found = cursor.next();
     if (found === null) {
       end();
-      notice(NO_MORE_STEPS_MESSAGE, false);
+      notice(NO_MORE_STEPS_MESSAGE, false, true);
       return;
     }
-    highlight(found.step, found.element);
+    highlight(found.step, found.element, undefined, fixed);
   }
 
   /** Step_Completion: the User's change or focusout on a filled field, or click on a control (5.6). */
@@ -408,7 +451,8 @@ export function startShowMe({ overlay, bubble, help, doc = document, explainErro
     const finish = (found: string | null): void => {
       cancelSettle();
       if (current?.element !== element) return;
-      if (found === null) advance();
+      // A step that showed a page error and now has none: the Ghost is glad as the steps move on (task 27.7).
+      if (found === null) advance(current?.errorText !== undefined);
       else stay(found);
     };
     const observer = new MutationObserver(() => {
@@ -494,7 +538,7 @@ export function startShowMe({ overlay, bubble, help, doc = document, explainErro
     bubbleChanged(state) {
       if (cursor !== null && current !== null && state !== current.state) {
         // While paused, a question, its waiting message, its answer, and its notices keep the steps (task 24.9).
-        const keeps = paused && state !== null && ['waiting', 'answer', 'notice', 'listening', 'heard'].includes(state.kind);
+        const keeps = paused && state !== null && ['waiting', 'answer', 'notice', 'listening', 'heard', 'safety'].includes(state.kind);
         if (!keeps) end();
       }
       if (pointed !== null && state !== pointed.state) stopPointing();

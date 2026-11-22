@@ -77,7 +77,36 @@ export interface PageOutline {                   // never stored; holds no field
   formErrors: string[];
 }
 
-export type HelpTask = 'summary' | 'steps' | 'question';
+export type HelpTask = 'summary' | 'steps' | 'question' | 'safety';
+
+/** The four answers of the "Is this safe?" check (task 27.4). */
+export type SafetyVerdict = 'looks-ok' | 'be-careful' | 'looks-like-a-scam' | 'not-sure';
+
+/**
+ * What the content script's own detectors found, sent with a `safety` request as data (task 27.4).
+ * It holds names and numbers only, never a field value. `knownSigns` is the extension point for
+ * the rule-based warnings of task 27.8: each entry is one plain sentence about a sign they found.
+ */
+export interface SafetyFacts {
+  host: string;
+  lookalikeBrand: string | null;                 // the Brand_List brand that the host name might copy
+  techSupportScore: number;                      // the tech-support score of the visible page, 0 or more
+  brandLoginMismatch: boolean;                   // a sign-in page that uses a brand's name on another address
+  knownSigns: string[];
+}
+
+/** One warning sign in a safety answer, and the words from the Page that back it up ('' when a detector found it). */
+export interface SafetySign {
+  sign: string;
+  quote: string;
+}
+
+/** What the "Is this safe?" check shows: a verdict, a summary that says what to do next, and up to 3 signs (task 27.4). */
+export interface SafetyReport {
+  verdict: SafetyVerdict;
+  summary: string;
+  signs: SafetySign[];
+}
 
 /** One earlier question and its answer from the same Speech_Bubble, kept in memory only (task 23.1). */
 export interface QuestionTurn {
@@ -129,6 +158,12 @@ export type WarningType = 'lookalike-site' | 'tech-support' | 'brand-login' | St
 /** The two required Scam_Warnings, which every build has. */
 export type CoreWarningType = Exclude<WarningType, StretchWarningName>;
 
+/** The three rule-based Scam_Warnings of task 27.8: a payment request, a request for a one-time code, and pressure language. */
+export type RuleWarningType = Extract<StretchWarningName, 'scam-payment' | 'one-time-code' | 'pressure-language'>;
+
+/** Every Scam_Warning type that this build has texts for: the core ones and the rule-based ones. */
+export type BuiltWarningType = CoreWarningType | RuleWarningType;
+
 export interface PageFacts {                     // ScamRule.check() input, built in the content script, never stored or sent
   host: string;
   protocol: string;
@@ -175,6 +210,22 @@ export interface CaregiverMessage {              // the Message_Preview, never s
 
 // Settings and per-tab state
 
+/** Where the small Ghost button sits on a Page, or 'off' for no button (task 27.1). */
+export type CornerGhost = 'bottom-right' | 'bottom-left' | 'off';
+
+/** The User's own details for the "My details" copy card (task 27.6). Kept in `settings` in chrome.storage.local, never in TabSettings. */
+export interface MyDetails {
+  fullName: string;
+  street: string;
+  city: string;
+  postcode: string;
+  phone: string;
+  email: string;
+}
+
+/** The kinds of detail that a box on a Page can match, which are also the keys of MyDetails. */
+export type DetailKind = keyof MyDetails;
+
 export interface Settings {                      // [local] every field, under the `settings` key
   offerBudget: number;
   hesitationMs: number;
@@ -188,10 +239,13 @@ export interface Settings {                      // [local] every field, under t
   caregiver: { name: string; email: string; phone: string };
   trustedSites: string[];                        // website names, such as "mybank.com", with no lookalike or brand-name warning (17.4)
   talkToMe: boolean;                             // "Talk to me": the microphone button, only while Gemini is chosen (task 23.2)
+  cornerGhost: CornerGhost;                      // the small Ghost button in a corner of the Page, or none (task 27.1)
+  welcomeDone: boolean;                          // the first-run welcome was finished or skipped; an update sets it to true (task 27.3)
+  myDetails: MyDetails;                          // never sent to a tab, a model, or a log; a tab asks for one detail at a time (task 27.6)
 }
 
-/** What `page-start` and `settings-changed` carry to tabs: no API key and no contacts (13.4). */
-export type TabSettings = Omit<Settings, 'cloudApiKey' | 'caregiver'> & { summonShortcut: string };
+/** What `page-start` and `settings-changed` carry to tabs: no API key, no contacts (13.4), and no details of the User's. */
+export type TabSettings = Omit<Settings, 'cloudApiKey' | 'caregiver' | 'welcomeDone' | 'myDetails'> & { summonShortcut: string };
 
 export interface TabRecord {                     // [session] per tab, in `tabs`
   pageKey: string;

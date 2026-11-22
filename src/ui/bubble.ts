@@ -7,28 +7,39 @@
 // The Ghost only points and explains: nothing here touches the host Page's own elements, except
 // to give focus back to the element that had it before the bubble took it.
 import { HEARD_SEND_MS, QUESTION_HISTORY_MAX, QUESTION_MAX_CHARS, SLOW_WAIT_MS } from '../shared/constants.ts';
-import type { AnswerNote, CloudProblem, SummonMessage, SummonReply, VoiceResult } from '../shared/messages.ts';
-import { cleanQuestion } from '../shared/redact.ts';
-import type { CaregiverMessage, GuidanceStep, HelperName, QuestionTarget, QuestionTurn, TabSettings } from '../shared/types.ts';
+import type { AnswerNote, CloudProblem, SafetyReason, SummonMessage, SummonReply, VoiceResult } from '../shared/messages.ts';
+import { cleanQuestion, cleanSelection } from '../shared/redact.ts';
+import type { CaregiverMessage, DetailKind, GuidanceStep, HelperName, QuestionTarget, QuestionTurn, SafetyReport, TabSettings } from '../shared/types.ts';
 import type { HelpOutcome, HelpReason, HelpRequester } from '../watcher/help-request.ts';
 import type { SpeechBubbleLink } from '../watcher/governor-link.ts';
 import type { VoiceRequester } from '../watcher/voice-request.ts';
 import { answeredByText } from './answered-by.ts';
 import { copyText } from './caregiver-message.ts';
+import { moodFor, type PointState } from './moods.ts';
 import type { Overlay } from './overlay.ts';
 import type { Speaker } from './speaker.ts';
 import {
   ASK_LABEL,
   BUTTON_LABELS,
+  DETAIL_COPY_FAILED_MESSAGE,
+  DETAIL_COPIED_MESSAGE,
   backToLabel,
+  copyDetailLabel,
+  detailLabel,
   MARKED_ON_PAGE,
   QUESTION_FAILED_MESSAGE,
+  EXPLAIN_QUESTION,
+  NO_AI_SELECTION_MESSAGE,
+  SELECT_FIRST_MESSAGE,
   QUESTION_BUSY_MESSAGE,
   lookForLabel,
   COPIED_MESSAGE,
   COPY_FAILED_MESSAGE,
   OFFER_MESSAGE,
   PRESS_SEND_NOTE,
+  SAFETY_CONCERN_SENTENCE,
+  SAFETY_VERDICT_LINES,
+  SAFETY_WAITING_MESSAGE,
   SLOW_WAIT_MESSAGE,
   WAITING_MESSAGE,
   HEARD_HELD_NOTE,
@@ -45,6 +56,7 @@ import {
   missingContactMessage,
   pageSaysMessage,
   pressToReach,
+  safetySignLine,
   sendByEmailLabel,
   sendByTextLabel,
 } from './text.ts';
@@ -58,10 +70,13 @@ export type BubbleState =
   | { kind: 'summary'; text: string; safetyNote?: string; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }
   // hint: the autofill sentence, left out while a Scam_Warning is shown (19.2)
   // error: the page's own error for the step's box, quoted, with one plain next step or the AI's explanation (task 24.11)
-  | { kind: 'step'; step: GuidanceStep; hint?: string; error?: { text: string; advice: string }; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }
+  // fixed: the step that follows a page error that the User fixed, which the Ghost meets with a happy face (task 27.7)
+  // detail: one of the User's own saved details that the step's box matches, with a Copy button; it takes the place of the hint, and is never announced or read aloud (task 27.6)
+  | { kind: 'step'; step: GuidanceStep; hint?: string; detail?: { kind: DetailKind; value: string }; error?: { text: string; advice: string }; fixed?: true; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }
+  // done: the end of Show_Me_Mode (5.8), which the Ghost meets with a happy face (task 27.7)
   // question: the question that got no answer, kept in the "Ask the Ghost" box so Send asks it again (task 23.9)
   // quiet: a status note about Gemini, such as "busy", which is shown but not read aloud (task 24.1)
-  | { kind: 'notice'; text: string; tryAgain: boolean; question?: string; quiet?: boolean }
+  | { kind: 'notice'; text: string; tryAgain: boolean; question?: string; quiet?: boolean; done?: true }
   // An answer to a typed question (task 23.1), with the label sentence for its target and the target's Safety_Note
   | { kind: 'answer'; text: string; safetyNote?: string; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote }
   /** The Message_Preview (9.2): the whole message, Copy, one link per saved contact detail, and the missing ones. */
@@ -70,7 +85,12 @@ export type BubbleState =
   // A voice question (task 23.2): the microphone records, or (writing) the words are being written down
   | { kind: 'listening'; writing?: boolean }
   // The heard words in the "Ask the Ghost" box. While sending, they go after HEARD_SEND_MS unless the User stops them.
-  | { kind: 'heard'; text: string; sending: boolean };
+  | { kind: 'heard'; text: string; sending: boolean }
+  /**
+   * The "Is this safe?" check (task 27.4): the waiting message while there is no report, then the
+   * verdict, the summary, and the signs, with the "Answered by" line.
+   */
+  | { kind: 'safety'; report?: SafetyReport; answeredBy?: HelperName; cloudProblem?: CloudProblem; answerNote?: AnswerNote };
 
 /** The settings that the bubble follows, from TabSettings. */
 export type BubbleSettings = Pick<TabSettings, 'voiceOutput' | 'summonShortcut'> & Partial<Pick<TabSettings, 'talkToMe' | 'modelLocation'>>;
@@ -95,8 +115,13 @@ export interface BubbleOptions {
   speaker?: Speaker | null;
   /** Voice_Output starts off, and the announcements have no shortcut, until settings come. */
   settings?: BubbleSettings;
-  /** Runs when the User activates the Ask_Someone_Button, which every help bubble shows when this is set (9.1, task 24.10). */
-  onAskSomeone?: () => void;
+  /**
+   * Runs when the User activates the Ask_Someone_Button, which every help bubble shows when this is set (9.1, task 24.10).
+   * After a risky "Is this safe?" verdict, it gets the concern sentence for the Caregiver_Message (task 27.4).
+   */
+  onAskSomeone?: (concern?: string) => void;
+  /** Shows the "Is this safe?" button in every help group (task 27.4). */
+  isThisSafe?: boolean;
   /**
    * Runs after the bubble shows an answer whose target matches one element, with the answer's
    * state, so Show_Me_Mode's Spotlight can point at it (task 23.1).
@@ -128,6 +153,18 @@ export interface SpeechBubble {
   showOffer(): boolean;
   /** Handles a summon message from the service worker, and gives its reply. */
   summon(source: SummonMessage['source']): SummonReply;
+  /**
+   * Handles "Ask the Ghost about this" (task 27.5): opens the bubble as a Summon does, moves focus
+   * into it, and asks "What does this mean?" about the selected words. Words that are empty after
+   * cleanSelection() show SELECT_FIRST_MESSAGE. Without an AI, the bubble says that one is needed.
+   */
+  explain(text: string): SummonReply;
+  /**
+   * For Show_Me_Mode (task 27.7): the direction that the Ghost points in while the bubble shows a
+   * step, or an answer with a target. The mood is set from the bubble's state, so the Ghost is set
+   * once for each change. A new BubbleState of another kind clears the direction.
+   */
+  point(direction: PointState): void;
   /** Follows new settings. Turning Voice_Output off stops reading at once (12.5). */
   updateSettings(settings: BubbleSettings): void;
   /** Closes the bubble and removes its listeners. */
@@ -137,13 +174,7 @@ export interface SpeechBubble {
 }
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
-
-/** The Ghost's animation state for each BubbleState. */
-function ghostFor(state: BubbleState): 'wave' | 'think' | 'idle' {
-  if (state.kind === 'offer') return 'wave';
-  if (state.kind === 'waiting' || (state.kind === 'listening' && state.writing === true)) return 'think';
-  return 'idle';
-}
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
 /** The lines of a step's page error: the quote (when the page's message has words), then the advice. */
 function errorLines(error: { text: string; advice: string } | undefined): string {
@@ -179,6 +210,9 @@ export function shownText(state: BubbleState): string {
       return state.writing === true ? WRITING_MESSAGE : LISTENING_MESSAGE;
     case 'heard':
       return join(heardMessage(state.text), state.sending ? HEARD_SEND_NOTE : HEARD_HELD_NOTE);
+    case 'safety':
+      // The verdict goes first, then the summary. The signs and the "Answered by" line are shown, and not announced.
+      return state.report === undefined ? SAFETY_WAITING_MESSAGE : join(SAFETY_VERDICT_LINES[state.report.verdict], state.report.summary);
   }
 }
 
@@ -191,7 +225,7 @@ export function spokenText(state: BubbleState): string {
   if (state.kind === 'step') return [state.step.instruction, state.step.safetyNote, errorLines(state.error)].filter((part) => part).join(' ');
   if (state.kind === 'notice' && state.quiet === true) return '';
   // The waiting message is shown and announced, and not read aloud (task 24.6).
-  if (state.kind === 'waiting') return '';
+  if (state.kind === 'waiting' || (state.kind === 'safety' && state.report === undefined)) return '';
   return shownText(state);
 }
 
@@ -220,7 +254,7 @@ export function answerText(answer: string, target?: QuestionTarget): string {
   return answer.includes(target.label) ? answer : `${answer} ${lookForLabel(target.label)}`;
 }
 
-export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNextStep, onShow, speaker = null, settings, onAskSomeone, onAnswerTarget, voice, onPauseSteps, onResumeSteps }: BubbleOptions): SpeechBubble {
+export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNextStep, onShow, speaker = null, settings, onAskSomeone, onAnswerTarget, voice, onPauseSteps, onResumeSteps, isThisSafe = false }: BubbleOptions): SpeechBubble {
   const { regions } = overlay;
   const doc = regions.content.ownerDocument;
   const root = overlay.root ?? (regions.content.getRootNode() as ShadowRoot | Document);
@@ -236,6 +270,18 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
   let history: QuestionTurn[] = [];
   // Set while the steps wait for a question and its answer: the step that was shown (task 24.9).
   let pausedStep: BubbleState | null = null;
+  // The bubble that "Is this safe?" was pressed in, which "Back" shows again (task 27.4).
+  let safetyFrom: BubbleState | null = null;
+  // Whether the bubble was opened from the corner Ghost, for the reason of the safety request (task 27.4).
+  let fromCorner = false;
+  // The direction that Show_Me_Mode points in for the state shown, and whether the wait answers a Summon (task 27.7).
+  let pointing: PointState | null = null;
+  let summoned = false;
+
+  /** Sets the Ghost once for the state, the cards, and the pointing now, through the one mapping in moods.ts. */
+  function applyMood(): void {
+    overlay.setGhost(moodFor({ state, warned: regions.warnings.childElementCount > 0, point: pointing, summon: summoned }));
+  }
 
   // The content region takes focus only from a shortcut Summon (14.11), never from an offer.
   regions.content.tabIndex = -1;
@@ -250,6 +296,27 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     const node = element('button', label);
     node.type = 'button';
     node.addEventListener('click', onClick);
+    return node;
+  }
+
+  /**
+   * A microphone button (task 27.7): an inline SVG microphone drawn here, in the text's color and
+   * hidden from screen readers, then the visible label, which is the accessible name too (2.5.3).
+   * Its size, border, and focus outline are in styles.ts.
+   */
+  function micButton(label: string, className: string, onClick: () => void): HTMLButtonElement {
+    const node = button(label, onClick);
+    node.className = className;
+    const icon = doc.createElementNS(SVG_NAMESPACE, 'svg');
+    for (const [name, value] of [['viewBox', '0 0 24 24'], ['aria-hidden', 'true'], ['focusable', 'false'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '2'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']]) {
+      icon.setAttribute(name as string, value as string);
+    }
+    for (const d of ['M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3z', 'M6.5 11a5.5 5.5 0 0 0 11 0', 'M12 16.5V20', 'M9 20h6']) {
+      const path = doc.createElementNS(SVG_NAMESPACE, 'path');
+      path.setAttribute('d', d);
+      icon.append(path);
+    }
+    node.prepend(icon);
     return node;
   }
 
@@ -353,17 +420,26 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     row.className = 'ask-row';
     row.append(input, send);
     if (voiceShown()) {
-      const talk = button(BUTTON_LABELS.talk, startListening);
-      talk.className = 'talk';
-      row.append(talk);
+      row.append(micButton(BUTTON_LABELS.talk, 'talk', startListening));
     }
     box.append(label, row);
     return [box];
   }
 
   /** The Ask_Someone_Button (9.1), which goes first in the row of buttons under the question box. */
-  function askSomeoneButton(): Node[] {
-    return onAskSomeone ? [button(BUTTON_LABELS.askSomeone, onAskSomeone)] : [];
+  function askSomeoneButton(concern?: string): Node[] {
+    if (!onAskSomeone) return [];
+    return [button(BUTTON_LABELS.askSomeone, () => (concern === undefined ? onAskSomeone() : onAskSomeone(concern)))];
+  }
+
+  /** The "Is this safe?" button (task 27.4), which comes before the Ask_Someone_Button. */
+  function safeButton(): Node[] {
+    return isThisSafe ? [button(BUTTON_LABELS.safe, checkSafety)] : [];
+  }
+
+  /** The buttons of the help group after the question box: "Is this safe?", then the Ask_Someone_Button. */
+  function helpButtons(): Node[] {
+    return [...safeButton(), ...askSomeoneButton()];
   }
 
   /** One wrapped row of buttons. */
@@ -482,9 +558,28 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       const full = element('span', pausedStep.step.instruction);
       full.id = 'kg-back-description';
       full.hidden = true;
-      const node = button(backToLabel(pausedStep.step.instruction), backToSteps);
+      const node = button(backToLabel(pausedStep.step.instruction), () => backToSteps());
       node.setAttribute('aria-describedby', full.id);
       return [node, full];
+    };
+    // The line with one of the User's own details and its Copy button (task 27.6). The Ghost only puts the
+    // detail on the clipboard when the User presses the button. It never types it into the Page.
+    const detailRow = (detail: { kind: DetailKind; value: string } | undefined): Node[] => {
+      if (detail === undefined) return [];
+      const line = element('p', `${detailLabel(detail.kind)} ${detail.value}`);
+      line.className = 'detail';
+      const result = element('p');
+      const tell = (text: string): void => {
+        result.textContent = text;
+        regions.status.replaceChildren(element('p', text));
+      };
+      const copy = button(copyDetailLabel(detail.kind), () => {
+        copyText(detail.value, root).then(
+          (ok) => tell(ok ? DETAIL_COPIED_MESSAGE : DETAIL_COPY_FAILED_MESSAGE),
+          () => tell(DETAIL_COPY_FAILED_MESSAGE),
+        );
+      });
+      return [line, ...actions(copy), result];
     };
     // Each Safety_Note comes directly after its text (6.5, 6.6).
     const note = (text?: string): Node[] => (text ? [element('p', text)] : []);
@@ -499,16 +594,16 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       case 'offer':
         return { main: [element('p', OFFER_MESSAGE)], lower: actions(button(BUTTON_LABELS.accept, accept), button(BUTTON_LABELS.dismiss, dismiss)) };
       case 'waiting':
-        return { main: [element('p', WAITING_MESSAGE)], lower: [...askBox(), ...actions(...askSomeoneButton(), close())] };
+        return { main: [element('p', WAITING_MESSAGE)], lower: [...askBox(), ...actions(...helpButtons(), close())] };
       case 'summary':
         return {
           main: [element('p', next.text), ...note(next.safetyNote), ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote)],
-          lower: [...askBox(), ...actions(...askSomeoneButton(), nextStep(), close())],
+          lower: [...askBox(), ...actions(...helpButtons(), nextStep(), close())],
         };
       case 'answer':
         return {
           main: [element('p', next.text), ...note(next.safetyNote), ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote)],
-          lower: [...askBox(), ...actions(...askSomeoneButton(), ...back(), close())],
+          lower: [...askBox(), ...actions(...helpButtons(), ...back(), close())],
         };
       case 'step':
         // The help group comes first (task 24.10). The stop button ends Show_Me_Mode by closing the bubble (5.9).
@@ -517,16 +612,17 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
             element('p', next.step.instruction),
             ...note(next.step.safetyNote),
             ...note(next.hint),
+            ...detailRow(next.detail),
             ...note(next.error && next.error.text !== '' ? pageSaysMessage(next.error.text) : undefined),
             ...note(next.error?.advice),
             ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote),
           ],
-          lower: [...askBox(), ...actions(...askSomeoneButton(), nextStep(), button(BUTTON_LABELS.stop, closeBubble), close())],
+          lower: [...askBox(), ...actions(...helpButtons(), nextStep(), button(BUTTON_LABELS.stop, closeBubble), close())],
         };
       case 'notice':
         return {
           main: [element('p', next.text)],
-          lower: [...askBox(next.question), ...actions(...askSomeoneButton(), ...(next.tryAgain ? [button(BUTTON_LABELS.tryAgain, () => startHelp('try-again'))] : []), ...back(), close())],
+          lower: [...askBox(next.question), ...actions(...helpButtons(), ...(next.tryAgain ? [button(BUTTON_LABELS.tryAgain, () => startHelp('try-again'))] : []), ...back(), close())],
         };
       case 'message-preview': {
         const preview = renderPreview(next);
@@ -537,12 +633,25 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       case 'listening':
         return next.writing === true
           ? { main: [element('p', WRITING_MESSAGE)], lower: actions(close()) }
-          : { main: [element('p', LISTENING_MESSAGE)], lower: actions(button(BUTTON_LABELS.stopListening, stopListening), close()) };
+          : { main: [element('p', LISTENING_MESSAGE)], lower: actions(micButton(BUTTON_LABELS.stopListening, 'mic', stopListening), close()) };
       case 'heard':
         return {
           main: [element('p', heardMessage(next.text)), element('p', next.sending ? HEARD_SEND_NOTE : HEARD_HELD_NOTE)],
-          lower: [...actions(...(next.sending ? [button(BUTTON_LABELS.dontSend, holdHeard)] : [])), ...askBox(next.text), ...actions(...askSomeoneButton(), close())],
+          lower: [...actions(...(next.sending ? [button(BUTTON_LABELS.dontSend, holdHeard)] : [])), ...askBox(next.text), ...actions(...helpButtons(), close())],
         };
+      case 'safety': {
+        // The help group again, without a second "Is this safe?", then "Back" to where the User came from (task 27.4).
+        const { report } = next;
+        const concern = report?.verdict === 'be-careful' || report?.verdict === 'looks-like-a-scam' ? SAFETY_CONCERN_SENTENCE[report.verdict] : undefined;
+        const lower = [...askBox(), ...actions(...askSomeoneButton(concern), button(BUTTON_LABELS.back, backFromSafety), close())];
+        if (report === undefined) return { main: [element('p', SAFETY_WAITING_MESSAGE)], lower };
+        const verdict = element('p', SAFETY_VERDICT_LINES[report.verdict]);
+        verdict.className = 'verdict';
+        const signs = report.signs.length === 0 ? [] : [element('ul')];
+        for (const { sign, quote } of report.signs) signs[0]?.append(element('li', safetySignLine(sign, quote)));
+        signs[0]?.classList.add('signs');
+        return { main: [verdict, element('p', report.summary), ...signs, ...answeredBy(next.answeredBy, next.cloudProblem, next.answerNote)], lower };
+      }
     }
   }
 
@@ -592,7 +701,7 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     }, SLOW_WAIT_MS);
   }
 
-  function show(next: BubbleState | null): void {
+  function show(next: BubbleState | null, options: { summon?: boolean } = {}): void {
     clearTimeout(slowWait);
     slowWait = undefined;
     clearTimeout(heardSend);
@@ -602,14 +711,19 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
     // Focus inside the content region stays on the matching control after a redraw.
     const focused = focusInContent();
     const label = focused instanceof HTMLButtonElement ? focused.textContent : null;
+    // A step that follows a step keeps the Ghost's direction until Show_Me_Mode places it again.
+    if (!(state?.kind === 'step' && next?.kind === 'step')) pointing = null;
+    summoned = options.summon === true;
     state = next;
     // The steps wait only through a question, its answer, and its notices (task 24.9).
-    if (next === null || !['waiting', 'answer', 'notice', 'listening', 'heard'].includes(next.kind)) pausedStep = null;
+    if (next === null || !['waiting', 'answer', 'notice', 'listening', 'heard', 'safety'].includes(next.kind)) pausedStep = null;
     if (next === null) {
       history = [];
+      safetyFrom = null;
+      fromCorner = false;
       regions.content.replaceChildren();
       regions.bubble.hidden = regions.warnings.childElementCount === 0;
-      overlay.setGhost(null);
+      applyMood();
       speaker?.stop();
       if (focused !== null) returnFocus();
     } else {
@@ -618,13 +732,13 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       for (const area of [regions.bubble, ...regions.content.querySelectorAll<HTMLElement>(':scope > .main, :scope > .lower')]) area.scrollTop = 0;
       markScrollable();
       regions.bubble.hidden = false;
-      overlay.setGhost(ghostFor(next));
+      applyMood();
       if (focused !== null) {
         const match = [...regions.content.querySelectorAll('button')].find((node) => node.textContent === label);
         focusKeep(match ?? regions.content);
       }
       announce(next);
-      if (next.kind === 'waiting') startSlowWait(next);
+      if (next.kind === 'waiting' || (next.kind === 'safety' && next.report === undefined)) startSlowWait(next);
       // Heard words go after a short pause, unless the User stops them (task 23.2).
       if (next.kind === 'heard' && next.sending) heardSend = setTimeout(() => sendQuestion(next.text), HEARD_SEND_MS);
     }
@@ -641,19 +755,69 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
   }
 
   /** The User's press of "Back to: …": Show_Me_Mode shows the same step, and focus goes to its "Next step" button. */
-  function backToSteps(): void {
+  function backToSteps(focusLabel: string = BUTTON_LABELS.next): void {
     if (pausedStep === null) return;
     request += 1;                                // a question still on its way is dropped
     help.cancel();
     pausedStep = null;
     onResumeSteps?.();
     // The step may be gone if no step is left, and then the notice keeps focus where it was.
-    focusButton(BUTTON_LABELS.next, true);
+    focusButton(focusLabel, true);
+  }
+
+  /**
+   * The User's press of "Is this safe?" (task 27.4): shows the waiting message, asks for the check,
+   * and shows the verdict. A close, Esc, or a newer request drops a late result, and so does leaving
+   * the bubble. Nothing on the Page is touched.
+   */
+  function checkSafety(): void {
+    if (state === null || !['waiting', 'summary', 'step', 'notice', 'answer', 'heard'].includes(state.kind)) return;
+    const hadFocus = focusInContent() !== null;
+    pauseSteps();
+    // Heard words that were about to go stay in the box, and do not go on their own after "Back".
+    safetyFrom = state.kind === 'heard' ? { ...state, sending: false } : state;
+    show({ kind: 'safety' });
+    focusButton(BUTTON_LABELS.back, hadFocus);
+    const number = ++request;
+    const reason: SafetyReason = fromCorner ? 'corner-ghost' : 'help-bubble';
+    help.requestSafety(reason).then(
+      (outcome) => {
+        // A cancelled request also resolves, to the no-AI result, so it shows only while this bubble is still open.
+        if (number !== request || state?.kind !== 'safety' || state.report !== undefined) return;
+        const focused = focusInContent() !== null;
+        const { verdict, summary, signs, answeredBy, cloudProblem, answerNote } = outcome;
+        show({
+          kind: 'safety',
+          report: { verdict, summary, signs },
+          ...(answeredBy === undefined ? {} : { answeredBy }),
+          ...(cloudProblem === undefined ? {} : { cloudProblem }),
+          ...(answerNote === undefined ? {} : { answerNote }),
+        });
+        focusButton(BUTTON_LABELS.back, focused);
+      },
+      () => undefined,
+    );
+  }
+
+  /** The User's press of "Back" in the safety check: the bubble that the User came from shows again, with focus on "Is this safe?". */
+  function backFromSafety(): void {
+    if (state?.kind !== 'safety') return;
+    const from = safetyFrom;
+    if (pausedStep !== null && onResumeSteps) {
+      backToSteps(BUTTON_LABELS.safe);
+      return;
+    }
+    request += 1;                                // a check still on its way is dropped
+    help.cancel();
+    // A summary that was still on its way is asked for again, as there is nothing to show instead.
+    if (from === null || from.kind === 'waiting') startHelp('summon');
+    else show(from);
+    focusButton(BUTTON_LABELS.safe, true);
   }
 
   /** Shows the waiting message at once, and asks for a Page_Summary (2.5, 4.1, 4.7). */
   function startHelp(reason: HelpReason): void {
-    show({ kind: 'waiting' });
+    show({ kind: 'waiting' }, { summon: reason === 'summon' });
     const number = ++request;
     help.requestHelp('summary', reason).then(
       (outcome) => {
@@ -668,19 +832,23 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
    * empty question sends nothing. After the answer, focus goes back to the question box when it
    * was in the bubble.
    */
-  function sendQuestion(typed: string): void {
+  function sendQuestion(typed: string, selection?: string): void {
     const question = cleanQuestion(typed);
     if (question === '') return;
     pauseSteps();
-    show({ kind: 'waiting' });
+    show({ kind: 'waiting' }, { summon: selection !== undefined });
     const number = ++request;
-    help.askQuestion(question, history).then(
+    help.askQuestion(question, history, selection).then(
       (outcome) => {
         if (number !== request || state?.kind !== 'waiting') return;
         const hadFocus = focusInContent() !== null;
-        if (typeof outcome !== 'object' || outcome.task !== 'question') {
-          // The question stays in the box, so one press of Send asks it again (task 23.9).
-          show({ kind: 'notice', text: outcome === 'slow' ? QUESTION_BUSY_MESSAGE : QUESTION_FAILED_MESSAGE, tryAgain: false, question, ...(outcome === 'slow' ? { quiet: true } : {}) });
+        if (selection !== undefined && typeof outcome === 'object' && outcome.task === 'question' && outcome.answeredBy === 'local-fallback') {
+          // No AI is on, so the selected words went nowhere (task 27.5).
+          show({ kind: 'notice', text: NO_AI_SELECTION_MESSAGE, tryAgain: false });
+        } else if (typeof outcome !== 'object' || outcome.task !== 'question') {
+          // The question stays in the box, so one press of Send asks it again (task 23.9). A question about a selection leaves the box empty, because Send would ask it without the selection (task 27.5).
+          const kept = selection === undefined ? { question } : {};
+          show({ kind: 'notice', text: outcome === 'slow' ? QUESTION_BUSY_MESSAGE : QUESTION_FAILED_MESSAGE, tryAgain: false, ...kept, ...(outcome === 'slow' ? { quiet: true } : {}) });
         } else {
           history = [...history, { question, answer: outcome.answer }].slice(-QUESTION_HISTORY_MAX);
           const answer: BubbleState = {
@@ -739,6 +907,7 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
   view?.addEventListener('pagehide', () => speaker?.stop(), { signal });
   // A Scam_Warning card hides the microphone button, and stops a recording at once (task 23.2).
   const cards = view?.MutationObserver === undefined ? null : new view.MutationObserver(() => {
+    applyMood();
     if (regions.warnings.childElementCount === 0) return;
     for (const talk of regions.content.querySelectorAll('button.talk')) talk.remove();
     if (state?.kind === 'listening' && state.writing !== true) {
@@ -765,6 +934,11 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       return history;
     },
     show,
+    point(direction) {
+      if (state === null || (state.kind !== 'step' && state.kind !== 'answer') || pointing === direction) return;
+      pointing = direction;
+      applyMood();
+    },
     showOffer() {
       if (state !== null) return false;
       // No focus() and no autofocus: an offer never takes focus (3.10).
@@ -772,6 +946,8 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       return true;
     },
     summon(source) {
+      // The shortcut and the corner button both move focus into the bubble (14.11, task 27.1).
+      const focusIn = source !== 'toolbar';
       if (source === 'shortcut') {
         // While a warning or an offer is shown, the shortcut only moves focus there (14.8).
         const card = regions.warnings.firstElementChild;
@@ -789,8 +965,29 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
         // A toolbar Summon replaces the offer, as accepting it would.
         link.reportOffer('accepted');
       }
+      // The corner button has focus when the User clicks it, and it hides as the bubble opens, so
+      // Esc brings focus back to it (task 27.1).
+      const corner = regions.corner;
+      if (source === 'button' && corner !== undefined && root !== doc && root.activeElement === corner) returnTo = corner;
       startHelp('summon');
-      if (source === 'shortcut') focusBubble(regions.content);
+      fromCorner = source === 'button';
+      if (focusIn) focusBubble(regions.content);
+      return { summoned: true, pageKey: pageKey() };
+    },
+    explain(text) {
+      // As a toolbar Summon replaces an offer, this replaces it too, and the corner Ghost is not the source.
+      if (state?.kind === 'offer') link.reportOffer('accepted');
+      fromCorner = false;
+      const selection = cleanSelection(text);
+      if (selection === '') {
+        request += 1;                            // a request still on its way is dropped
+        help.cancel();
+        show({ kind: 'notice', text: SELECT_FIRST_MESSAGE, tryAgain: false });
+      } else {
+        history = [];                            // a new selection starts a new talk
+        sendQuestion(EXPLAIN_QUESTION, selection);
+      }
+      focusBubble(regions.content);
       return { summoned: true, pageKey: pageKey() };
     },
     updateSettings(next) {

@@ -7,9 +7,23 @@
 import { PLAIN_GRADE_MAX } from '../shared/constants.ts';
 import { findMicrosoftMarks } from '../shared/microsoft-marks.ts';
 import { checkPlainLanguage, splitSentences } from '../shared/plain-language.ts';
+import { cleanSelection } from '../shared/redact.ts';
 import type { AnswerProblem } from '../shared/messages.ts';
 import type { HelpTask, PageOutline } from '../shared/types.ts';
-import { ANSWER_SCHEMAS, EVIDENCE_WORDS_MAX, type AnswerOf, type JsonSchema, type QuestionAnswer, type StepsAnswer, type SummaryAnswer } from './provider.ts';
+import {
+  ANSWER_SCHEMAS,
+  EVIDENCE_WORDS_MAX,
+  SAFETY_SIGN_WORDS_MAX,
+  SAFETY_SUMMARY_SENTENCES_MAX,
+  SAFETY_SUMMARY_WORDS_MAX,
+  type AnswerOf,
+  type JsonSchema,
+  type QuestionAnswer,
+  type SafetyAnswer,
+  type StepsAnswer,
+  type SummaryAnswer,
+} from './provider.ts';
+import { claimsWithoutLikelihood, definiteClaim, saysWhatToDo } from './safety.ts';
 import { FALLBACK_QUESTION } from './text.ts';
 
 /** Why an answer failed its checks. The name is safe to log, because it holds no page text. */
@@ -43,7 +57,7 @@ const CURLY_QUOTES = /[“”]/g;
 function matchesSchema(value: unknown, schema: JsonSchema): boolean {
   switch (schema.type) {
     case 'string':
-      return typeof value === 'string';
+      return typeof value === 'string' && (schema.enum === undefined || schema.enum.includes(value));
     case 'array':
       return (
         Array.isArray(value) &&
@@ -61,6 +75,16 @@ function matchesSchema(value: unknown, schema: JsonSchema): boolean {
       );
     }
   }
+}
+
+/**
+ * The outline with the words that the User selected (task 27.5) added to its texts, for the answer
+ * checks only: a quote (the `evidence`) of a question about the selection may come from the
+ * selection or from the page. The outline that goes to a model is not changed.
+ */
+export function withSelection(outline: PageOutline, selection: string | undefined): PageOutline {
+  const text = cleanSelection(selection);
+  return text === '' ? outline : { ...outline, text: [...outline.text, text] };
 }
 
 /** Every page text in the outline: all of it but the selectors and the field types. */
@@ -317,10 +341,26 @@ export function hasEvidence(answer: string, evidence: string, outline: PageOutli
   if (looksLikeJson(evidence)) return false;
   const parts = quoteParts(evidence);
   if (parts.length === 0) return saysNothingToFill(answer) && !hasRequiredField(outline);
+  return partsFound(parts, outline);
+}
+
+/** Whether every part of the quote is in one outline text, or else the first EVIDENCE_WORDS_MAX words of a longer quote are (task 23.9). */
+function partsFound(parts: readonly string[], outline: PageOutline): boolean {
   const texts = evidenceTexts(outline);
   const found = (quote: readonly string[]): boolean => quote.every((part) => texts.some((text) => text.includes(` ${part} `)));
   if (found(parts)) return true;
   return parts.join(' ').split(' ').length > EVIDENCE_WORDS_MAX && found(firstWords(parts));
+}
+
+/**
+ * Whether a non-empty quote is found in the outline, with the same fair match as hasEvidence()
+ * (tasks 23.8, 23.9), for the signs of a safety answer (task 27.4). An empty quote never counts,
+ * and neither does one that looks like the outline's own data.
+ */
+export function quoteFound(evidence: string, outline: PageOutline): boolean {
+  if (looksLikeJson(evidence)) return false;
+  const parts = quoteParts(evidence);
+  return parts.length > 0 && partsFound(parts, outline);
 }
 
 /**
@@ -337,6 +377,44 @@ function checkQuestion(raw: unknown, outline: PageOutline): AnswerCheck<Question
   // An answer with no proof in the outline is never kept, however easy it reads (task 23.7).
   if (!hasEvidence(text, evidence, outline)) return { ok: false, problem: 'evidence' };
   return byGrade(answer, check.grade);
+}
+
+/** The number of words that checkPlainLanguage() counts in the text, as checkAnswer() scores it. */
+function wordsIn(text: string, context: SentenceContext): number {
+  return checkPlainLanguage(scoringCopy(text, context.quotedTexts), { domain: context.domain }).wordCount;
+}
+
+/**
+ * An answer to "Is this safe?" (task 27.4). The checks, in this order: the schema; a summary of
+ * 1 to 3 sentences and at most SAFETY_SUMMARY_WORDS_MAX words; at most SAFETY_SIGNS_MAX signs,
+ * each exactly one sentence of at most SAFETY_SIGN_WORDS_MAX words, with a quote found in the
+ * outline (evidence); wording that never claims for sure that a page is a scam, fake, a fraud,
+ * or phishing, names a scam only with a likelihood word, and says what to do next; and then the
+ * reading grade. A verdict of "looks-like-a-scam" needs at least one sign.
+ */
+function checkSafety(raw: unknown, outline: PageOutline): AnswerCheck<SafetyAnswer> {
+  if (!matchesSchema(raw, ANSWER_SCHEMAS.safety)) return { ok: false, problem: 'schema' };
+  const { verdict, summary, signs } = raw as SafetyAnswer;
+  const answer: SafetyAnswer = { verdict, summary, signs: signs.map(({ sign, evidence }) => ({ sign, evidence: evidence.trim() })) };
+  const context = sentenceContext(outline);
+  let grade = -Infinity;
+  const summaryCheck = fieldCheck(summary, context, SAFETY_SUMMARY_SENTENCES_MAX);
+  if ('problem' in summaryCheck) return { ok: false, problem: summaryCheck.problem };
+  if (wordsIn(summary, context) > SAFETY_SUMMARY_WORDS_MAX) return { ok: false, problem: 'sentence-count' };
+  grade = Math.max(grade, summaryCheck.grade);
+  for (const { sign } of answer.signs) {
+    const check = fieldCheck(sign, context);
+    if ('problem' in check) return { ok: false, problem: check.problem };
+    if (wordsIn(sign, context) > SAFETY_SIGN_WORDS_MAX) return { ok: false, problem: 'sentence-count' };
+    grade = Math.max(grade, check.grade);
+  }
+  // Every sign needs a quote that is on the page, and a verdict that warns needs at least one sign.
+  if (!answer.signs.every(({ evidence }) => quoteFound(evidence, outline))) return { ok: false, problem: 'evidence' };
+  if (verdict === 'looks-like-a-scam' && answer.signs.length === 0) return { ok: false, problem: 'evidence' };
+  // Wording: no sure claim anywhere, a likelihood word wherever a scam is named, and a next step in the summary.
+  const texts = [summary, ...answer.signs.map(({ sign }) => sign)];
+  if (texts.some((text) => definiteClaim(text) || claimsWithoutLikelihood(text)) || !saysWhatToDo(summary)) return { ok: false, problem: 'wording' };
+  return byGrade(answer, grade);
 }
 
 /**
@@ -376,6 +454,10 @@ export function tidyAnswer<T extends HelpTask>(task: T, answer: AnswerOf[T]): An
     const { steps } = answer as StepsAnswer;
     return { steps: steps.map((step) => ({ ...step, instruction: capitalizeSentences(step.instruction) })) } as AnswerOf[T];
   }
+  if (task === 'safety') {
+    const { verdict, summary, signs } = answer as SafetyAnswer;
+    return { verdict, summary: capitalizeSentences(summary), signs: signs.map(({ sign, evidence }) => ({ sign: capitalizeSentences(sign), evidence })) } as AnswerOf[T];
+  }
   const { purpose, wants, extra } = answer as SummaryAnswer;
   const tidy: SummaryAnswer = { purpose: capitalizeSentences(purpose), wants: capitalizeSentences(wants) };
   if (extra !== undefined) tidy.extra = capitalizeSentences(extra);
@@ -388,5 +470,6 @@ export function tidyAnswer<T extends HelpTask>(task: T, answer: AnswerOf[T]): An
  */
 export function checkAnswer<T extends HelpTask>(task: T, raw: unknown, outline: PageOutline): AnswerCheck<AnswerOf[T]> {
   if (task === 'question') return checkQuestion(raw, outline) as AnswerCheck<AnswerOf[T]>;
+  if (task === 'safety') return checkSafety(raw, outline) as AnswerCheck<AnswerOf[T]>;
   return (task === 'summary' ? checkSummary(raw, outline) : checkSteps(raw, outline)) as AnswerCheck<AnswerOf[T]>;
 }

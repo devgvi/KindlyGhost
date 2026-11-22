@@ -179,6 +179,8 @@ export const localFallback: ModelProvider = {
   name: 'local-fallback',
   run(task: HelpTask, outline: PageOutline): Promise<unknown> {
     if (task === 'question') return Promise.resolve({ answer: FALLBACK_QUESTION, evidence: '' });
+    // The no-AI result of "Is this safe?" comes from the facts, not the outline (noAiSafety(), task 27.4).
+    if (task === 'safety') return Promise.reject(new Error('NoSafetyAnswer'));
     try {
       return Promise.resolve(task === 'summary' ? fallbackSummary(outline) : fallbackSteps(outline));
     } catch {

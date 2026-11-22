@@ -59,12 +59,19 @@ describe('built manifest', () => {
     expect(manifest.commands?.['summon-ghost']?.suggested_key).toEqual({ default: 'Alt+Shift+H' });
   });
 
+  it('declares the explain-selection shortcut as Alt+Shift+E, with a modifier key (task 27.5)', () => {
+    expect(manifest.commands?.['explain-selection']).toEqual({
+      suggested_key: { default: 'Alt+Shift+E' },
+      description: 'Ask the Ghost about the selected text',
+    });
+  });
+
   it('opens the Caregiver_Panel in its own tab (13.8)', () => {
     expect(manifest.options_ui).toEqual({ page: 'panel/index.html', open_in_tab: true });
   });
 
-  it('requests only storage, scripting, and offscreen, with host access to every URL', () => {
-    expect([...(manifest.permissions ?? [])].sort()).toEqual(['offscreen', 'scripting', 'storage']);
+  it('requests only storage, scripting, offscreen, and contextMenus, with host access to every URL', () => {
+    expect([...(manifest.permissions ?? [])].sort()).toEqual(['contextMenus', 'offscreen', 'scripting', 'storage']);
     expect(manifest.host_permissions).toEqual(['<all_urls>']);
     expect(manifest).not.toHaveProperty('optional_permissions');
   });

@@ -5,6 +5,7 @@
 // or a Local_Fallback answer, and never serves an answer across Page_Keys or tabs.
 import { ANSWER_CACHE_MAX, ANSWER_CACHE_MS } from '../shared/constants.ts';
 import type { HelpRequestMessage, HelpResult } from '../shared/messages.ts';
+import { cleanSelection } from '../shared/redact.ts';
 
 interface Entry {
   tabId: number;
@@ -18,9 +19,18 @@ export function normalizeQuestion(question: string): string {
   return question.toLowerCase().replace(/\s+/g, ' ').replace(/[\s?.!]+$/u, '').trim();
 }
 
-/** The cache key: the tab, the Page_Key, the Model_Location, the task, and for a question the normalized question. */
+/** A short number for the text, so a safety answer is kept only for the text that it was about (a webmail can show another email at the same Page_Key). */
+function hashOf(text: string): string {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index++) hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0;
+  return hash.toString(36);
+}
+/** The cache key: the tab, the Page_Key, the Model_Location, the task, and for a question the normalized question, or a hash of the selected words (task 27.5), or for a safety check a hash of the page's title, text, and facts. */
 function keyOf(tabId: number, message: HelpRequestMessage, location: string): string {
-  const question = message.task === 'question' && typeof message.question === 'string' ? normalizeQuestion(message.question) : '';
+  let question = message.task === 'question' && typeof message.question === 'string' ? normalizeQuestion(message.question) : '';
+  // A question about selected words (task 27.5) is kept by a hash of the selection, never by its text.
+  if (message.task === 'question' && typeof message.selection === 'string' && message.selection !== '') question += `#${hashOf(cleanSelection(message.selection))}`;
+  if (message.task === 'safety') question = hashOf(JSON.stringify([message.outline.title, message.outline.text, message.facts]));
   return JSON.stringify([tabId, message.pageKey, location, message.task, question]);
 }
 
