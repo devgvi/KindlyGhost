@@ -1,0 +1,52 @@
+<!doctype html>
+<!--
+  A local visual stand-in for the phone's own text app in the demo video (task 42.3).
+  Kindly Ghost opens an sms: link when the User presses "Send by text message". The recorder
+  shows this page instead of opening a real app, so it never sends a real text. The number is a
+  fake UK test number and is blurred on screen. The recipient and message come from the sms: link.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Text messages</title>
+    <style>
+      :root { color: #17213d; background: #e7ebf4; font-family: Arial, Helvetica, sans-serif; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
+      main { width: min(520px, calc(100% - 48px)); min-height: 580px; padding: 24px; box-sizing: border-box; border-radius: 28px; background: #fff; box-shadow: 0 16px 44px rgb(0 0 0 / 0.22); }
+      header { padding-bottom: 18px; border-bottom: 1px solid #d5d9ea; }
+      h1 { margin: 0; font-size: 28px; }
+      .small { margin: 7px 0 0; color: #45506d; }
+      .to { margin: 28px 0 10px; font-size: 22px; font-weight: 700; }
+      .phone { display: inline-block; filter: blur(5px); user-select: none; }
+      .message { min-height: 154px; padding: 18px; border-radius: 18px; background: #dce8ff; color: #17213d; font-size: 22px; line-height: 1.35; white-space: pre-wrap; }
+      button { width: 100%; min-height: 58px; margin-top: 26px; border: 0; border-radius: 18px; color: #fff; background: #126f3d; cursor: pointer; font: inherit; font-size: 22px; font-weight: 700; }
+      button:focus-visible { outline: 3px solid #1769e0; outline-offset: 3px; }
+      button:disabled { background: #4b7c62; cursor: default; }
+      #sent { min-height: 30px; margin: 16px 0 0; color: #126f3d; font-size: 20px; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Text messages</h1>
+        <p class="small">A demo of your phone's text app</p>
+      </header>
+      <p class="to">To Anna <span id="phone" class="phone" aria-label="Phone number is hidden"></span></p>
+      <p id="message" class="message"></p>
+      <button id="send-sms" type="button">Send</button>
+      <p id="sent" role="status"></p>
+    </main>
+    <script>
+      const values = new URLSearchParams(location.search);
+      document.querySelector('#phone').textContent = values.get('to') || '+44 7700 900 123';
+      document.querySelector('#message').textContent = values.get('body') || 'I found a page that looks unsafe. Is it OK to go on?';
+      document.querySelector('#send-sms').addEventListener('click', (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        button.textContent = 'Sent';
+        document.querySelector('#sent').textContent = 'Message sent to Anna.';
+      });
+    </script>
+  </body>
+</html>

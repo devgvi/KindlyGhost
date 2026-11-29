@@ -18,6 +18,6 @@ describe('demo captions', () => {
   it('has the two captions that the real and fake address scenes need', () => {
     const texts = CAPTIONS.map((each) => each.caption);
     expect(texts).toContain('A real address. No warning.');
-    expect(texts).toContain('A fake address. The Ghost warns you.');
+    expect(texts).toContain('The address is paypa1.com, with a number 1.');
   });
 });

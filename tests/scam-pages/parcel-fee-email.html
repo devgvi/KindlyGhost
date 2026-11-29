@@ -1,0 +1,51 @@
+<!doctype html>
+<!--
+  A made-up webmail page for the demo video only (task 41.1). Never publish it: a local test server
+  serves it on webmail.test. Its one link goes to the made-up lookalike page phishing-login.html on
+  paypa1.com, which the demo's host resolver maps to the same local server. The message asks for no
+  gift card, code, or password on this page, so the Ghost has nothing to warn about until the link opens.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Webmail: Your account is on hold</title>
+    <style>
+      body { margin: 0; font: 18px/1.45 Arial, sans-serif; color: #1c1c1c; background: #f4f5f7; }
+      header { padding: 12px 18px; background: #2b5797; color: #fff; font-weight: bold; }
+      .layout { display: flex; min-height: calc(100vh - 48px); }
+      nav { width: 150px; padding: 14px; background: #e6e9ef; }
+      nav ul, .list ul { margin: 0; padding: 0; list-style: none; }
+      nav li { margin: 0 0 8px; }
+      nav li.active a { font-weight: bold; }
+      .list { width: 300px; padding: 14px; border-right: 1px solid #c9cdd6; background: #fff; }
+      .list li { margin: 0 0 8px; padding: 8px; border-bottom: 1px solid #e1e4ea; }
+      .list li.open { background: #e8f0fb; }
+      .list span { display: block; }
+      main { flex: 1; padding: 20px 28px; background: #fff; }
+      h1 { margin: 0 0 8px; font-size: 28px; }
+      .meta { margin: 0 0 18px; color: #444; }
+      .pay { display: inline-block; margin-top: 8px; padding: 12px 22px; border-radius: 24px; color: #fff; background: #0070ba; font-weight: bold; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <header>Webmail</header>
+    <div class="layout">
+      <nav aria-label="Folders"><ul><li class="active" aria-current="page"><a href="#inbox">Inbox</a></li><li><a href="#sent">Sent</a></li><li><a href="#drafts">Drafts</a></li><li><a href="#trash">Trash</a></li></ul></nav>
+      <section class="list" aria-label="Messages"><ul><li class="open"><a href="#msg-0"><strong>Account Team</strong> <span>Your account is on hold</span></a></li><li><a href="#msg-1"><strong>Anna</strong> <span>See you at the wedding</span></a></li><li><a href="#msg-2"><strong>Library</strong> <span>Weekly newsletter</span></a></li></ul></section>
+      <main>
+        <article id="msg-0" aria-labelledby="subject">
+          <h1 id="subject">Your account is on hold</h1>
+          <p class="meta">From: Account Team &lt;service@paypa1.com&gt;</p>
+          <p>Dear customer,</p>
+          <p>We could not take your last payment, so your account is on hold. Please log in and pay the small parcel fee of £1.99.</p>
+          <p><a class="pay" id="pay-link" href="/phishing-login.html">Log in to pay</a></p>
+        </article>
+      </main>
+    </div>
+    <script>
+      // The lookalike page is on paypa1.com, on the same local server and port as this page.
+      document.getElementById('pay-link').href = `http://paypa1.com:${location.port}/phishing-login.html`;
+    </script>
+  </body>
+</html>

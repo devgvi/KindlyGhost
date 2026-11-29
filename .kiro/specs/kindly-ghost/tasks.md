@@ -835,6 +835,314 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     - _Requirements: 16.13_
     - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the recording above); keep each test file short.
 
+- [x] 28. Intro and real-website scenes for the demo video
+
+  - [x] 28.1 Add an intro about the project, "Real website" and "Test page" labels, and re-time the video
+    - Add three intro slides at the start (local HTML slides in `tools/`, calm dark-blue style like the title cards, the Ghost sprite shown, large plain text, each with a caption and a narration entry): (1) the problem: Margaret is 72 and a website form has her stuck; websites get harder, and scams look more real; (2) what it is: Kindly Ghost is a Chrome extension; it notices when you are stuck, offers help once and calmly, explains the page in plain words, and points at what to do; it never clicks or types for you; (3) the promises: strict limits on interruptions (a few offers an hour, a pause after "no", quiet while you type, Quiet mode), warnings about fake sites, "Ask someone I trust", and the choice of Gemini online or the AI on your own computer.
+    - Narration is plain and truthful, with no statistics, no brand names of old software helpers (say "an old software helper"), no exclamation marks, grade 7 or lower, under 25 words per entry. Add a short closing slide at the end: "Built with Kiro and Gemini" and the project name.
+    - Add a small label to every scene's caption area: "Test page" for local fixtures and "Real website: <host>" for real sites.
+    - Re-time so the narrated video stays at or under 2 minutes 55 seconds (175 s) with the new intro and closing slide and room for the real-website scenes of task 28.2 (about 30 s): set a time budget per scene in `tools/record-demo.ts` (a table the tool prints), cut pauses to 1 to 2 s, merge "A fake tech-support alert" and "The real PayPal" into one 8 s "Warnings" scene, make "No nagging", "My details", and "Ask the Ghost about this" about 8 s each, and keep each key moment on screen at least 3 s. Don't drop a feature. Print the budget and the final lengths.
+    - Unit-test the budget (the table sums to at most the limit, with the real-website scenes included), the label text, and the slides' narration (grade, length, no exclamation marks, no brand names of old helpers).
+    - _Requirements: 16.13, 15.3_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 28.2 Add real-website scenes
+    - Add a `--real-sites` option (also on with `--live`) to `npm run record:demo` that records three short scenes on ordinary public sites in Playwright Chromium, with the extension: gov.uk passport page (`https://www.gov.uk/apply-renew-passport`): the Ghost's summary, then "Where do I start?" with the Spotlight on "Start now"; bbc.co.uk/news: "Where do I sign in?" with the Spotlight on "Sign In"; amazon.co.uk: "How do I search?" with the Spotlight on the search box, then "Is this safe?" with a calm verdict (any verdict is recorded; the key-moment check only needs a verdict to show). About 10 s each, the "Real website: <host>" label, a caption and a narration entry each.
+    - Never click anything on these sites except what a person would (the pointer moves to the Ghost's own buttons); never type into their forms; never sign in; never log anything from them. Before each scene, in a separate unrecorded tab of the same browser context, deal with the consent banner as a person would ("Reject all" or the site's equivalent, tolerant of its absence), so the recorded scene isn't covered.
+    - Allow 30 s for the page and 25 s for Gemini's answer; retry a scene up to 2 times with a fresh page, as the live mode does; if a real site is unreachable or blocks the browser, skip that scene with a clear printed warning and keep the rest.
+    - Without a key, `--real-sites` records the scenes with a plain stand-in that answers "I can't find that on this page." for every question so the flow and timing can be checked; the output says so in a title card and the printed report. The user re-runs with `--live` for real answers.
+    - Check a still from each real-website scene by eye; list any scene that failed or was skipped.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the recording above); keep each test file short.
+
+- [x] 29. Make the demo video fail loudly
+
+  - [x] 29.1 Stop the video from going out silent or too long
+    - Files: `tools/record-demo.ts`, `tools/demo-narration.ts`, and the demo section of `README.md`.
+    - Evidence: a real run of `npm run record:demo -- --live --narrate --real-sites` made `demo/kindly-ghost-demo.mp4` of 197.1 s. The limit is 175 s, and requirement 16.13 says under 180 s. The speech cache holds audio only for scenes 0 to 10, 12, and 13. The scenes "A fake PayPal", "Settings", the three real-website scenes, and "Closing" got no narration and no caption, so the last 42 s are silent. `makeNarration()` only logs "No narration for ..." and carries on, so the video looked fine but had no sound for those scenes.
+    - Missing audio stops the run: with `--narrate`, if any scene that has a line in `demo/narration.json` gets no audio, print one plain summary that lists the scene names and the reason (for example "Gemini speech: HTTP 429, try again later; the audio made so far is kept, so run the same command again to finish"). Do not write or overwrite `demo/kindly-ghost-demo.mp4` or the `.srt` file, and exit with a non-zero code. A new flag `--allow-silent` keeps the old behaviour: the video is written, and the warning is printed at the end of the run, not in the middle.
+    - Retry speech more patiently: after the 3 retries, wait, then try each scene that still lacks audio one more time at the end of the run. A 429 whose message mentions a daily or per-day quota gives the plain message "Gemini's speech limit for today is used up. Run the same command again later; nothing already made is lost." Audio already in the cache is kept and reused.
+    - Report the length at the end of every run: print the total length, and print each scene's start time and whether it has audio. If the total is over 175 s with `--narrate`, or over 180 s in any mode, print a warning. With `--narrate`, a total over 175 s also exits non-zero without overwriting the final video, unless the new flag `--allow-long` is given. `--allow-long` is separate from `--allow-silent`; each flag lifts only its own check.
+    - Keep the key private: never print or store the API key, and use the existing `out` logger for all new messages.
+    - Add a pure function in `tools/demo-narration.ts` that takes the scenes (name, whether it has a narration line, whether it has audio), the total length, and the flags, and returns which scenes lack audio, the reason text, and whether the run should stop. Unit-test it with fakes: all scenes have audio; one scene lacks audio; a scene without a narration line is not counted; `--allow-silent`; a daily-quota 429; a total of 175 s, 175.1 s, and 180.1 s, with and without `--allow-long`. Do not call the real Gemini API in any test; use a fake speech function for the retry and end-of-run retry.
+    - Investigate, read only first, then fix if found: a still-slide scene may hold its last frame longer than its budget when the narration is long. Check `planScenes()` in `tools/demo-narration.ts` so that a slide's hold never exceeds its narration length plus 1 s, and add a unit test for a long narration, a short narration, and a scene with no narration.
+    - Update the demo section of `README.md` with one short line on `--narrate`, `--allow-silent`, and `--allow-long`, and what each does when speech or length goes wrong.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests; keep each test file short.
+
+- [x] 30. Demo video: title slide, more real websites, and sound that always works
+
+  - [x] 30.1 Open with a title slide and show more real websites
+    - Files: `tools/record-demo.ts`, `tools/demo-slides.ts`, `tools/demo-real-sites.ts`, `tools/demo-budget.ts`, the narration source in `tools/demo-narration.ts` (which writes `demo/narration.json`), and the demo section of `README.md`.
+    - Title slide: the video opens with a first slide that shows only the app name "Kindly Ghost", the Ghost sprite, and one short plain line, "A calm helper for the web". It stays on screen for about 4 s. Its narration is one sentence: "This is Kindly Ghost, a calm helper for the web." The slide "Margaret is 72" becomes the second slide. The title slide is also the poster and first frame of the video. All slide text passes the plain-language rules: grade 7 or lower, no exclamation marks, no all-capital words except OK, ID, and PIN, and no Microsoft marks.
+    - More real websites: show at least 6 real websites in total. Today there are three: the gov.uk passport page, bbc.co.uk/news, and amazon.co.uk. Add, for example, nhs.uk (a "find a GP" page), royalmail.com (a "track a parcel" page), ageuk.org.uk, and one bank-style or shop page that is safe to open without signing in. Pick pages that load without a login and are not behind bot checks. Say in a code comment next to the list of sites that a site may change, so a scene may need a new address or a new target later. Keep the list of sites in `tools/demo-real-sites.ts`.
+    - Each real-site scene keeps the rules of task 28.2: the script never clicks the site's links or buttons (the pointer moves only to the Ghost's own buttons), never types in the site's forms, never signs in, and never logs anything from the site. A site that cannot load is skipped with a plain printed warning, and the rest of the video is still made. Give each scene one narration line and one caption, with the "Real website: <host>" label.
+    - Time budget: keep the whole narrated video at or under 175 s (the `checkRun` limit). Put the budget table in `tools/demo-budget.ts`, shorten the test-page scenes, and shorten each real-site scene to about 7 s. Merge or drop the weakest test-page scene if the table still does not fit. Do not drop a feature that no other scene shows. Print the table and the final lengths.
+    - Unit tests (pure, no recording): the budget table adds up to at most 170 s, with the title slide and all real-site scenes included, so the plan is guarded without recording. Also test that the title slide is first, that "Margaret is 72" is second, that there are at least 6 real-site scenes, and that every new slide text and narration line passes `checkPlainLanguage()` and `findMicrosoftMarks()`.
+    - Update the demo section of `README.md` to list the real sites and to say that a site may change.
+    - _Requirements: 16.13, 15.3_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests; keep each test file short.
+
+  - [x] 30.2 Give the video sound without depending on Gemini's speech limit
+    - Files: `tools/record-demo.ts`, `tools/demo-narration.ts`, and the demo section of `README.md`.
+    - Evidence: the last file `demo/kindly-ghost-demo.mp4`, made with `--fake-narration`, has only a very quiet test tone (mean -34 dB, max -28.6 dB), so it sounds like no sound at all. A real `--narrate` run stopped without writing a video because some scenes got no Gemini speech (the speech limit). The user needs a finished video with a real voice.
+    - Add a flag `--mac-voice`. It uses the macOS `say` command, and only when `process.platform` is `darwin`; on any other system it prints a plain message and exits. It makes audio for every scene that has no cached Gemini speech. With `--narrate --mac-voice`, the cached Gemini WAV files are used where they exist and macOS audio fills the gaps. With `--mac-voice` alone, every scene uses macOS audio.
+    - Voice choice: run `say -v '?'` and pick an installed voice named Samantha, Ava, Allison, Serena, or Daniel, in that order. Premium and enhanced versions come first when listed. If none is installed, use the default voice. Convert each result to WAV, 24 kHz, mono, with ffmpeg, and cache it in `demo/narration-mac/`. Print which voice was used. Say in the demo section of `README.md` that this voice sounds less natural than Gemini's voice and can be replaced later by running again with `--narrate`.
+    - Loudness: normalise every narration track in the final mix with the ffmpeg `loudnorm` filter, to about -16 LUFS with a true peak of -1.5 dB, so speech is clearly audible. Make the `--fake-narration` tone louder, about -20 dB mean, and name it clearly in the printed report as "test tone, not a voice".
+    - Check the sound at the end of the run: print the mean volume of the final audio (ffmpeg `volumedetect`), and print a plain warning if it is below -30 dB mean.
+    - Keep the key private: never print or store the API key, and use the existing `out` logger for all new messages. Do not call the real Gemini API in any test.
+    - Unit tests with fakes, for the pure parts only: the voice choice from a `say -v '?'` listing (the name order, premium and enhanced first, the default when none is listed, a non-darwin platform), and which scenes need audio (cached Gemini audio kept, gaps filled, a scene without a narration line not counted, `--mac-voice` alone covers every scene). Also test the quiet-sound warning threshold at -30 dB. Use a fake `say` and a fake ffmpeg runner.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests; keep each test file short.
+
+- [x] 31. Review the Mac-voice demo video
+
+  - [x] 31.1 Record the full video with real websites, watch it by eye, and fix what looks wrong
+    - Files: `tools/demo-real-sites.ts` (only if a real-site scene needs a fix), other files under `tools/` only if a check below fails because of them, and the demo section of `README.md`.
+    - Record: run `npm run record:demo -- --mac-voice --real-sites`. Use no Gemini key, no `--narrate`, and no `--live`. Do not call Gemini. Do not commit.
+    - Check the result by looking at it, not by trusting the logs. Report each check with its number:
+      - (a) Length: `ffprobe` shows at most 175 s, and under 180 s.
+      - (b) Frames: use ffmpeg to make a contact sheet of one frame every 5 s plus the first frame, and view it with the image viewer. The first frame is the "Kindly Ghost" title slide. Each of the six real-website scenes shows its real site with the label "Real website: <host>" and the Ghost bubble. No scene is a frozen or blank frame for more than 6 s.
+      - (c) Audio: ffmpeg `volumedetect` gives a mean above -30 dB. `silencedetect` with `noise=-40dB:d=3` finds no silence longer than 3 s. The narration of each scene starts inside its own scene: compare the `.srt` start times with the scene starts.
+      - (d) Cookie banners (NHS, Nationwide) and pop-ups (Amazon location) do not cover the key part of a real-site scene. When one does, fix it in `tools/demo-real-sites.ts` without clicking anything that is not a cookie reject button, or choose a better page. The rules of task 28.2 and task 30.1 still hold: never click the site's links or buttons, never type in its forms, never sign in.
+      - (e) Captions are not cut off and do not overlap the bubble.
+    - Fix every problem found and record again until (a) to (e) all hold, with at most 3 recordings. If a check still fails after the third recording, stop and report which check fails and why.
+    - Better voice later: do not build a `--voice-provider` option now. Add one sentence to the demo section of `README.md` that says a better voice can be added later.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the recording above); keep each test file short.
+
+- [x] 32. Make the demo video calmer
+
+  - [x] 32.1 Natural speed and pauses after each feature
+    - Files: `tools/demo-budget.ts`, `tools/record-demo.ts`, `tools/demo-narration.ts`, `tools/demo-real-sites.ts`, `tools/demo-slides.ts` (only if a slide line must be shortened), the narration source in `tools/demo-narration.ts` (which writes `demo/narration.json`), and the demo section of `README.md`.
+    - Evidence: the user watched the 161.7 s Mac-voice video and says it feels like 1.5x speed, with no small pause after a feature is shown. Cause: `tools/demo-budget.ts` has `MAX_SPEEDUP` 20, so waits and typing in the test-page scenes are sped up heavily, and each scene ends the moment its narration ends. The video must still stay at or under 175 s (requirement 16.13, under 180 s), so the time must be won by cutting scenes, not by speeding up.
+    - Cap the speed-up: set `MAX_SPEEDUP` to 2, so no stretch of footage plays faster than 2x. Key moments (the bubble appearing, the Spotlight, a warning) play at 1x.
+    - Pause after each feature: after the key moment of every scene, hold 1.2 s before the next scene (the last frame, or live footage at 1x). Keep 0.4 s of calm between the end of the narration and the end of the scene. Add a pure function in `tools/demo-budget.ts` that returns each scene's budget as (intro or title time) + (time to the key moment at 2x or slower) + narration length + 1.2 s pause. The slide-hold limit from task 29.1 (narration plus 1 s) becomes narration plus 1.6 s; update `planScenes()` and its unit test to match.
+    - Fit 175 s by cutting scenes in this order, only as far as the plan needs: "Always there", "Settings", "No nagging", "Ask the Ghost about this". If the plan still does not fit, reduce the real websites from 6 to 4: keep gov.uk, nhs.uk, amazon.co.uk, and bbc.co.uk. The other two stay in `tools/demo-real-sites.ts` and are used only with the new flag `--more-sites`. Never cut the title slide, "Margaret is 72", "What it is", "A fake PayPal", "Warnings", "Is this safe?", or "Closing". When only a few seconds are needed, shorten a narration line instead of dropping it. All new or changed text must pass `checkPlainLanguage()` and `findMicrosoftMarks()`.
+    - Full tour flag: a new flag `--full` records every scene and all six real websites at the same calm pacing, with no 175 s limit. The `checkRun` length stop does not apply, and the run prints the note "full tour, not for the submission". `--full` includes `--real-sites` and `--more-sites`. It writes `demo/kindly-ghost-demo-full.mp4` (and its own `.srt`), so it never overwrites the submission cut `demo/kindly-ghost-demo.mp4`.
+    - Add a short "Final recording" section to `README.md` with the exact command for the later final video: `npm run record:demo -- --live --narrate --real-sites`. This gives Gemini answers and a Gemini voice. `GEMINI_API_KEY` is set in that command only and is never saved in a file. Say that the free speech limit may stop the run, and that the saved audio is kept, so the same command can be run again to finish. Add one sentence that an ElevenLabs voice may be added later. Do not build ElevenLabs now. Also list `--full` and `--more-sites` in the demo section.
+    - Unit tests (pure, no recording, no Gemini): the budget table adds up to at most 170 s; no scene is shorter than its narration plus 1.6 s; the speed-up is never above 2 in any scene; key-moment stretches use a speed-up of 1; the never-cut scenes are all present; the default plan has 4 real-site scenes, and `--more-sites` and `--full` give 6; `--full` skips the length stop and writes to the `-full` file name; every changed narration line and slide text passes `checkPlainLanguage()` and `findMicrosoftMarks()`.
+    - Record and check by looking at it: run `npm run record:demo -- --mac-voice --real-sites`. Use no Gemini key, no `--narrate`, and no `--live`. Do not call Gemini. Do not commit. Use at most 3 recordings. Check with frame sheets (one frame every 5 s plus the first frame, viewed with the image viewer), `ffprobe`, `volumedetect`, and `silencedetect`, and report each check with its number:
+      - (a) Length: at most 175 s.
+      - (b) Speed: the fastest played stretch is at most 2x. Print the maximum speed-up per scene in the end-of-run report and quote it.
+      - (c) Pause: every scene shows a pause of about 1 s after its key moment (the frame sheet and the scene times agree).
+      - (d) Narration: each narration line starts and ends inside its own scene (compare the `.srt` times with the scene times). The mean volume is above -30 dB.
+      - (e) Nothing is frozen for over 6 s, and no scene is blank.
+    - Fix every problem found and record again until (a) to (e) all hold. If a check still fails after the third recording, stop and report which check fails and why.
+    - _Requirements: 16.13, 15.3_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the recording above); keep each test file short.
+
+- [x] 33. A calmer story and the Gemini voice
+
+  - [x] 33.1 Slow story-style opening and a line before each scene's action
+    - Files: `tools/demo-slides.ts`, `tools/demo-narration.ts`, `tools/demo-budget.ts`, `tools/record-demo.ts`.
+    - Evidence: the user calls the 165 s Mac-voice video awful. "This is Kindly Ghost" is followed at once by "Margaret is seventy-two", and the Mac voice sounds bad. Task 32.1 also found long quiet stretches (11 s in "Careful with passwords and cards").
+    - Opening storyboard, timed from the start of the video:
+      - 0 to 5 s: the title slide "Kindly Ghost", with the Ghost floating in (CSS ease-in only: no flashing and no shaking). About 1 s of silence first, then the spoken line "This is Kindly Ghost."
+      - 5 to 9 s: the same slide. A second line appears under the name: "A calm helper for people who find the web hard." It is spoken.
+      - 9 to 11 s: a soft 0.8 s cross-fade (ffmpeg `xfade` or `fade`) and then silence.
+      - 11 to 20 s: the "Margaret" slide, spoken slowly with a pause between the sentences: "Meet Margaret. She is seventy-two." Then a pause, then "Today, a website form has her stuck."
+      - Then "What it is" and the promises as before. Each slide is held until 1.2 s after its narration ends.
+    - Two narration parts per demo scene: each scene's narration in `tools/demo-narration.ts` (and `demo/narration.json`) gets `before` and `after`. `before` is a short line said over the title card or the first second of the scene, before the action, for example "Margaret presses Continue on an empty form." `after` is said after the key moment, for example "The Ghost offers help once, calmly." The mixer places `before` at the scene start plus 0.5 s and `after` at the key moment. Each scene is at least long enough for both parts plus the 1.2 s pause. This fills the long quiet stretches found in task 32.1.
+    - Plain language: every new or changed slide line and narration part passes `checkPlainLanguage()` (grade 7 or lower) and `findMicrosoftMarks()`, with no exclamation marks and no all-capital words except OK, ID, and PIN.
+    - Length: keep the submission cut at or under 175 s. If the plan does not fit, trim scene footage first, then drop the weakest remaining scene: "My details" first, then one real site. Never cut the scenes that task 32.1 says are never cut. Update the budget in `tools/demo-budget.ts` and its unit test so the sum is at most 170 s.
+    - Unit tests (pure, no recording, no Gemini): the opening timings match the storyboard above; every scene has a `before` and an `after` part; the mixer start times are scene start plus 0.5 s for `before` and the key moment for `after`; each scene is at least as long as both parts plus 1.2 s; the budget sums to at most 170 s; every changed line passes `checkPlainLanguage()` and `findMicrosoftMarks()`.
+    - _Requirements: 16.13, 15.3_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them; keep each test file short.
+
+  - [x] 33.2 Calm Gemini voice with few speech requests
+    - Files: `tools/demo-narration.ts`, `tools/record-demo.ts`, and the "Final recording" section of `README.md`.
+    - Evidence: the user chose Gemini's voice for the final video. The free tier has a daily speech limit, so the run must make as few requests as it can.
+    - Calm delivery: the speech request text starts with a short style instruction, for example "Read this slowly, in a warm and calm voice, with a short pause between sentences:". Keep the voice Sulafat. Keep the style text in the form that Gemini documents for text-to-speech style prompts, so that the model does not read it aloud. Add a unit test of the request body that checks the style text, the voice name, and the narration text.
+    - One request per scene, not per part: send `before` and `after` together in one request, separated by a long pause cue. Then split the WAV at its longest silence near the middle. Detect the silence with ffmpeg `silencedetect`, and put the parsing in a pure function with a unit test (a clear middle silence, several silences, no silence, a silence far from the middle). If no clear split is found, ask for the two parts separately. Cache by text as today, so a re-run makes no new request for audio already made.
+    - Say how many requests will be made: before any request, print how many speech requests this run will make (the scenes that are not in the cache) and this note: "If Gemini's daily speech limit stops the run, run the same command again later; the audio already made is kept."
+    - `--mac-voice` stays as a test option only. The "Final recording" section of `README.md` says that the final video uses `--narrate`.
+    - Check without Gemini: verify only with `--mac-voice` or `--fake-narration`. Make no Gemini call and use no key. Run `npm run record:demo -- --mac-voice --real-sites` once, and check with frame sheets (one frame every 5 s plus the first frame, viewed with the image viewer), `ffprobe`, `volumedetect`, and `silencedetect`. Report each check with its number:
+      - (a) Opening: the opening matches the storyboard timing in task 33.1, within 1 s.
+      - (b) Lines: every scene has a `before` line and an `after` line, and both are inside the scene.
+      - (c) Silence: no silence is longer than 4 s, except the planned silences in the opening.
+      - (d) Length: at most 175 s.
+    - Keep the key private: never print or store any key, and use the existing `out` logger for all new messages. Do not commit.
+    - Unit tests with fakes, for the pure parts only: the request body, the silence parsing and split choice, the request count and the printed note for a cache with some scenes present, and the fallback to two requests when no split is found. Do not call the real Gemini API in any test.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the recording above); keep each test file short.
+
+- [x] 34. ElevenLabs voice for the demo video
+
+  - [x] 34.1 Add an --elevenlabs voice option to the recorder
+    - Files: `tools/demo-narration.ts` (or a new small `tools/demo-elevenlabs.ts`), `tools/record-demo.ts`, and the "Final recording" section of `README.md`.
+    - Flag: add `--elevenlabs`. It works with the other flags (for example `--real-sites` and `--live`). It does not work with `--narrate`, `--mac-voice`, or `--fake-narration`. If it is combined with one of these, print a plain message that says so and stop before any request.
+    - Key: the key comes from the `ELEVENLABS_API_KEY` environment variable. Only the recorder reads it. It is sent only in the `xi-api-key` header to `https://api.elevenlabs.io`. Never print it, never write it to a file, and scrub it from every log line and error message in the same way as the Gemini key (use the existing `out` logger and its scrub). When the key is missing, print a plain message that says how to set it in the terminal: `read -s ELEVENLABS_API_KEY && export ELEVENLABS_API_KEY`.
+    - Check the current API first: read the official ElevenLabs docs (web search and fetch are allowed for this check) and confirm each item below before writing code. Note anything that differs in a code comment.
+      - The text-to-speech endpoint `POST /v1/text-to-speech/{voice_id}`.
+      - An output format that gives raw or WAV audio, mono, at 24 kHz or 44.1 kHz. For example `output_format=pcm_24000` wrapped into a WAV, or mp3 converted with ffmpeg.
+      - A current model id that suits calm narration, for example `eleven_multilingual_v2` or the newest equivalent.
+      - `voice_settings` with stability about 0.6, similarity_boost about 0.75, style 0, and speed about 0.9, for a slow and calm delivery.
+      - Whether `previous_text` and `next_text` are supported.
+    - Voice: put the voice id in a constant. The optional `ELEVENLABS_VOICE_ID` variable overrides it. The default is a calm, warm, clear female English premade voice that free-plan API keys can use (check this in the docs). Say in a code comment which voice it is and why.
+    - One request per part: send the `before` line and the `after` line of each scene as separate requests, so no WAV splitting is needed. Pass `previous_text` and `next_text` so the two parts sound continuous, if the API supports them.
+    - Cache: store each part in `demo/narration-elevenlabs/`, keyed by the text, the voice id, the model, and the voice settings. Never put the key in the cache key. A re-run makes no new request for audio already made.
+    - Say what will be sent: before any request, print how many requests this run will make (parts not in the cache) and their character count. ElevenLabs bills by characters, and the free plan has about 10,000 a month. Print a warning if the count is above 3,000 characters.
+    - Errors: a 401 prints the plain message "ElevenLabs did not accept the key". A 429 or a quota error prints "ElevenLabs limit reached, nothing already made is lost, run the same command again". Retry a 429 or 503 up to 3 times, in the same way as `requestSpeech`.
+    - Missing audio: a part with no audio stops the run through the same `checkRun` as `--narrate`, so no video is written and the exit code is not zero. `--allow-silent` and `--allow-long` work as before. The mix, the `loudnorm` step, and the timing are shared with the other voices.
+    - README: in the "Final recording" section, give the exact commands. First `read -s ELEVENLABS_API_KEY && export ELEVENLABS_API_KEY`, then `npm run record:demo -- --elevenlabs --real-sites`. Add that `--live` needs `GEMINI_API_KEY` too and can be combined with `--elevenlabs`, to get Gemini answers in the Ghost's bubbles with an ElevenLabs voice.
+    - Check without ElevenLabs or Gemini: verify the flag path only with fakes. Make no real request, in tests or during this task, because no key is available. Do not commit.
+    - Unit tests with fakes only (no real request): the request URL, headers, body, and voice settings; the key never appears in logs or errors; the cache key; the character count and the warning above 3,000 characters; the flag conflicts; and the 401 and 429 messages.
+    - Plain language: every new message passes `checkPlainLanguage()` and `findMicrosoftMarks()`, with no exclamation marks and no all-capital words except OK, ID, and PIN.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests; keep each test file short.
+
+- [x] 35. Fix the ElevenLabs 400 and the length of live runs
+
+  - [x] 35.1 Show the real ElevenLabs error and add a one-request voice check
+    - Files: `tools/demo-elevenlabs.ts`, `tools/record-demo.ts`, and the demo section of `README.md`.
+    - Evidence: in the user's real run `GEMINI_API_KEY=… ELEVENLABS_API_KEY=… npm run record:demo -- --live --elevenlabs --real-sites`, every ElevenLabs request failed with the message "The ElevenLabs speech request failed with HTTP 400." and no reason. So 16 scenes had no audio and nothing was written.
+    - Show the reason: for any reply that is not OK, read the JSON body and print `detail.status` and `detail.message`, or for validation errors `detail[].msg` and `detail[].loc`. Print them after the plain message. Cut each value to 200 characters, and scrub both keys (the ElevenLabs key and the Gemini key) from it. Never print the request headers.
+    - Find the cause in the docs: re-read the official ElevenLabs text-to-speech docs (web search and fetch are allowed for this check). Find what in our request can give a 400. Check `output_format=pcm_24000` as a query parameter, the model `eleven_multilingual_v2`, the `voice_settings` ranges (stability, similarity_boost, style, speed), `previous_text` and `next_text`, and any option that a free-plan key may not use. For example, pcm output formats may need a paid plan, and `mp3_44100_128` is the free default. Note what you find in a code comment.
+    - Make the request safe: when a 400 reply's detail names `output_format`, `speed`, `previous_text`, `next_text`, or `voice_settings`, retry once without the offending option. For a pcm failure, ask for `mp3_44100_128` and convert it to a 24 kHz mono WAV with ffmpeg. Print one plain line that says what was dropped. The cache key must reflect the final request that worked, and the rest of the request stays as it is.
+    - New flag `--check-voice`: it works with `--elevenlabs` and makes exactly one small request with the text "Hello, this is a test.", using the same voice and settings. It writes `demo/voice-check.wav` and prints the plain result. On success it prints "ElevenLabs voice works" and the audio length. On failure it prints the HTTP status, `detail.status`, and `detail.message`. It does no recording and writes no video.
+    - Keep the keys private: never print or store either key, and use the existing `out` logger for all new messages. Do not call ElevenLabs or Gemini during this task.
+    - Unit tests with fakes only (no real request): the extraction of the error detail, both the `detail.status` and `detail.message` form and the `detail[]` form; the cutting to 200 characters; the scrubbing of both keys; the retry without the offending option, one test for each of `output_format`, `speed`, `previous_text`, `next_text`, and `voice_settings`; the ffmpeg command for the mp3 fallback to 24 kHz mono WAV; the `--check-voice` output for success and for failure, with exactly one request; and the cache key for the original and the retried request.
+    - Update the demo section of `README.md` with one short line on `--check-voice` and the exact command: `npm run record:demo -- --elevenlabs --check-voice`.
+    - Plain language: every new message passes `checkPlainLanguage()` and `findMicrosoftMarks()`, with no exclamation marks and no all-capital words except OK, ID, and PIN.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests; keep each test file short.
+
+  - [x] 35.2 Keep --live recordings under the length limit
+    - Files: `tools/demo-budget.ts`, `tools/record-demo.ts`, and the demo section of `README.md`.
+    - Evidence: the same real run would have made a video of 242.5 s, and the limit is 175 s. With `--live`, the scenes wait for real Gemini answers. The longest are "Careful with passwords and cards" at 34.5 s, "My details" at 28.1 s, and "Stuck on a form" at 26.9 s. The wait shows the spinner text "I'm reading this page. It takes a few seconds.", which is dull footage.
+    - Dull stretch: when `--live` is on, mark the waiting stretch of every live scene as a dull stretch. It may play at up to 8x, or be cut to a 0.4 s cross-dissolve. The answer appearing and the 1.2 s pause stay at 1x. The 2x cap from task 32.1 stays for stand-in runs and for every other stretch.
+    - Narration: in a live scene, place the narration at the moment the answer shows, so it never talks over the spinner.
+    - Report: print for each scene its raw length, its final length, and its fastest speed-up. When a live run would be over 175 s, print the three longest scenes and this plain advice: "Run again without --live for the real-websites scenes, or use --allow-long". Write nothing in that case, as in task 29.1.
+    - README: say that a `--live` run with the final voice is the last step, and that the stand-in recording is for checking.
+    - Unit test (pure, no recording): a fake scene with a 20 s wait gets a final length of at most the wait divided by 8, plus the answer time and the pause time. Also test that the 2x cap still holds without `--live`, that the narration of a live scene starts at the answer moment, and the report for a live run over 175 s (the three longest scenes and the advice line).
+    - Record and check once: run `npm run record:demo -- --mac-voice --real-sites` (no `--live`, no key). Do not call Gemini or ElevenLabs. Do not commit. Check that the result still passes the earlier checks, and report each with its number:
+      - (a) Length: at most 175 s.
+      - (b) Speed: no stretch above 2x.
+      - (c) Opening: the opening timing still matches the storyboard in task 33.1, within 1 s.
+    - Plain language: every new message passes `checkPlainLanguage()` and `findMicrosoftMarks()`, with no exclamation marks and no all-capital words except OK, ID, and PIN.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the recording above); keep each test file short.
+
+- [x] 36. Fit the live video under the limit
+
+  - [x] 36.1 Cut "My details" from the default video
+    - Files: `tools/demo-budget.ts`, `tools/record-demo.ts`, `tests/unit/demo-budget.test.ts`, and the demo section of `README.md` (the cut list).
+    - Evidence: the user's real run `npm run record:demo -- --live --elevenlabs --real-sites` made a video of 184.8 s (140.1 s for the tour and 44.7 s for the real sites), over the 175 s limit. The three longest scenes are "Careful with passwords and cards" (24.7 s), "Real website: gov.uk" (17.7 s), and "Stuck on a form" (17.4 s).
+    - Fix: the default plan drops the scene "My details". The scene stays in the `--full` plan. Keep these scenes in the default plan: the title, "Margaret is 72", "What it is", "The promises", "A fake PayPal", "Warnings", "Is this safe?", "Closing", and all four real sites (gov.uk, bbc.co.uk, amazon.co.uk, and nhs.uk).
+    - Plan and budget: update the scene list in `tools/record-demo.ts` and the scene budget in `tools/demo-budget.ts` so both agree. No other scene is removed, reordered, or renamed.
+    - Budget test: in `tests/unit/demo-budget.test.ts`, check that the default plan has no "My details" scene, that the `--full` plan still has it, and that the sum of the default plan's scene lengths is at most 160 s, so live pacing has room under the 175 s limit.
+    - If the sum is still over 160 s: shorten the "Real website: gov.uk" scene to 12 s and "Careful with passwords and cards" to 16 s. Do this by trimming the footage of each scene. Do not speed the footage above 2x outside the live waits, because the 2x cap from task 32.1 and the dull-stretch rule from task 35.2 stay as they are. Add a test for each new length.
+    - README: in the demo section, update the cut list so it says that "My details" is left out of the default video and is in the `--full` video.
+    - No recording: make no recording, no Gemini call, and no ElevenLabs call, and use no key. Do not commit.
+    - Run `npm test` (the known failure in `tests/unit/mcp-replay.test.ts` is ignored), `npm run lint`, and `npm run typecheck`, and report the results.
+    - Plain language: every new message passes `checkPlainLanguage()` and `findMicrosoftMarks()`, with no exclamation marks and no all-capital words except OK, ID, and PIN.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests; keep each test file short.
+
+- [x] 37. Approve a connected video storyboard
+
+  - [x] 37.1 Create an editable HTML storyboard before changing the video
+    - Purpose: the current video feels like separate slides. Before any more recording or recorder changes, create and review one complete presentation story. The story must link the narration to the visible action.
+    - Deliver only `demo/storyboard.html` and, only if useful, one small sibling data file under `demo/`. Do not change `tools/record-demo.ts`, its budget, narration, live recordings, test files, `README.md`, or any other file. Do not make a video in this task. The user must approve the storyboard before a later task changes the demo.
+    - Make one self-contained HTML file that opens by double-clicking it in a browser. It must need no server, build, browser storage, network access, or external files. Choose HTML rather than PowerPoint.
+    - Put one clearly marked, easy-to-edit source-of-truth storyboard data block near the top of the HTML file. Keep every scene's timing, text, site details, and cues in that block so later video tools can read it. Render the timeline, cards, and review table from that data. Let a non-technical user edit all story text in clearly marked boxes on the cards and in the table, then use a plainly named button to download an updated HTML copy. Keep edits in the page only, not in localStorage. Use `textContent` for user-edited text.
+    - Start the file with a plain "How to review this" note. Say that the user may change words directly, download a copy, and leave short comments in each scene's notes. Include a table of every editable narration and caption string as another way to edit the story.
+    - Write the through-line near the start. Make one calm, continuous story rather than a feature list: a true introduction and promise; Margaret's real need; help on real websites; an "Ask the Ghost" moment; a short, safe contrast on a controlled test scam page; how the user stays in charge; and a warm close. A stronger connected order is allowed only when the file explains the story link between scenes.
+    - Make a proposed cut of 150 to 170 seconds, with a visual timeline and one clean 16:9 preview card per scene. Use simple Kindly Ghost colors, no flashing or shaking, and placeholder thumbnail rectangles rather than copied website content. The artifact must be useful without network access.
+    - Reserve 0 to about 11 seconds for a real introduction to Kindly Ghost and its promise. After a visual transition, introduce Margaret naturally in the story. Do not use "Margaret is 72" as a headline. Keep title text as "Kindly Ghost" only.
+    - Use mainly real, public, no-login pages. List every intended page with its exact address and why it moves the story forward. Target at least these four unless a page is no longer suitable: GOV.UK passport guidance at `https://www.gov.uk/apply-renew-passport`; NHS Find a GP at `https://www.nhs.uk/service-search/find-a-gp`; BBC at `https://www.bbc.co.uk/`; and Age UK information and advice at `https://www.ageuk.org.uk/information-advice/`. Do not list Amazon or Nationwide by default. Mark each matching card "Real website" and show its address.
+    - Use test pages only when a real page cannot safely and repeatedly show the capability: a form error, a sensitive-field reminder, and a scam warning. Mark each of those cards "Test page". The scam scene must be a short controlled contrast, not the story's main event.
+    - Give every scene card all of the following: exact start and end time with duration; story purpose and transition from the prior scene; website type and address or "Test page"; whether the site is real; exact visible action; exact spoken words; exact on-screen caption; proof that narration and action match; the transition to the next scene; and a short editable review note.
+    - Add precise cue times for every spoken sentence and visible beat. A spoken action must happen with its visible action or no more than 0.5 seconds before it. Allow 1.2 seconds after each outcome for the viewer to take it in. Put bridge sentences during transitions, not over a key interaction. State the matching cue or proof on every card so narration drift can be reviewed.
+    - Use calm, ordinary English at grade 7 or lower. All user-facing words must pass the existing plain-language and Microsoft-mark checks. Use no exclamation marks, no alarm-like effects, and no copied live site content.
+    - Check the finished artifact only with a tiny focused static checker when the repository already has a suitable tool that runs without starting a browser. Otherwise open the local HTML file and inspect it by hand. Do not add Playwright tests. Do not call Gemini, ElevenLabs, or any external website. Do not use keys. Do not commit.
+    - Report the proposed total length; the number and names of real-site and test-page scenes; the source-of-truth editing location; and the exact storyboard choices that need user approval. Approval must cover the full story, site and test-page choices, spoken words, captions, timing and action cues, and transitions before a later task changes video tooling, recordings, narration, or the video.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests only if this task needs them; no new Playwright tests; keep each test file short.
+
+- [x] 38. Simplify the storyboard review
+
+  - [x] 38.1 Show a screenshot, the words, and feedback boxes for each scene
+    - Scope: Modify only `demo/storyboard.html` and, only if necessary, create local screenshot copies beneath `demo/storyboard-images/`. Do not modify the recorder, narration, budget, README, tests, or video files. Do not record a new video, browse the web, call any model or voice service, or use keys.
+    - Replace the detailed timeline, timing proof, scene-purpose columns, edit-data panel, transition notes, approval list, and extra tables with a short offline storyboard review board. Keep only a short heading or instruction and one compact card per proposed scene.
+    - In visual order, every scene card contains exactly these review items: (1) a clear 16:9 actual screenshot of the intended page, (2) a short page label with `Real website` plus host or `Test page`, (3) one editable field headed `Words to hear`, (4) one editable field headed `Words on screen`, (5) one empty textarea headed `Your note about the image`, and (6) one empty textarea headed `Your note about the words`. A card may show a simple scene number and name, but no timing, cue, technical, transition, approval, or implementation text.
+    - Use the existing locally captured stills in `demo/frames/` as the screenshots. Include the title image plus these four real-site images: GOV.UK, NHS, BBC, and Amazon. Include only two labelled test-page images: the existing form-error page and the existing lookalike warning page. Build seven cards: one title, four real websites, and two test pages. Do not load real sites or copy their content. If a local still is missing, show a clear local placeholder that says the screenshot is still needed instead of opening a site.
+    - Keep this connected order: title, GOV.UK, test form error, NHS, BBC, Amazon, test scam warning. The user may edit the wording. The card order is the only story structure visible in this review version.
+    - Let the browser user type directly in all four editable fields on every card. Add a clearly labelled `Download my notes` button that downloads a plain `.txt` file with the scene name, final `Words to hear`, final `Words on screen`, image feedback, and word feedback for every card. Add a clearly labelled `Reset my notes` button that asks for confirmation, then clears only the two feedback boxes. Do not use localStorage, network access, third-party libraries, or any key.
+    - Render all editable user text safely with `textContent`, not `innerHTML`. Give screenshots meaningful alt text. Make the file work without a web server when a browser user double-clicks it. New visible text follows the project plain-language rules: grade 7 or lower, no exclamation marks, and no forbidden marks.
+    - Open and inspect the local HTML by hand. Report the exact local screenshot paths used, confirm the board has seven cards with four real websites and two test pages, and confirm the download includes both edited words and notes. Do not commit.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests only if this task needs them; no new Playwright tests; keep each test file short.
+
+- [x] 39. Make the storyboard a simple screenshot deck
+
+  - [x] 39.1 Replace the review board with one screenshot, text, and comment per slide
+    - Scope: modify only `demo/storyboard.html`. Do not modify the recorder, narration, budget, README, tests, existing video files, or task files beyond this task. Do not record a video, browse the web, call a service, or use any key.
+    - This task supersedes task 38.1's visual design. Replace the current board completely. Do not keep the detailed heading, card grid, four fields, tags, timing, technical information, data panels, source panel, tables, scene labels, reset button, or large instruction blocks.
+    - Make one self-contained offline HTML slide deck that opens by double-clicking `demo/storyboard.html`. Embed as base64 data URLs inside the HTML the exact seven local PNG stills from `demo/frames/`: `00-title-slide.png`, `11-real-website-gov-uk-answer.png`, `04-stuck-on-a-form-summary.png`, `14-real-website-nhs-uk-answer.png`, `12-real-website-bbc-co-uk-answer.png`, `13-real-website-amazon-co-uk-answer.png`, and `08-a-fake-paypal-lookalike-warning.png`. The source PNGs stay unchanged. Each slide must show the matching full screenshot in the listed still. Do not use broken external or relative image links.
+    - Show one slide at a time. Each slide contains, in this order: a small `Slide N of 7` label; one large 16:9 screenshot; one editable textbox headed `Text`; and one empty textarea headed `Your feedback`. The user writes one comment about either the screenshot or the text in that one box. Show no other visible element per slide except Back, Next, and Download feedback controls.
+    - A title or scene name may be a small unobtrusive overlay only when needed for orientation. Do not show website type labels, addresses, technical labels, or extra copy. Keep this order: title, GOV.UK, test form error, NHS, BBC, Amazon, test scam warning.
+    - Start `Text` with the proposed narration for the scene and let the browser user change it directly. Start `Your feedback` blank. Back and Next retain every edited text and feedback value. Download feedback creates one plain `.txt` file with the slide number, edited text, and feedback for all seven slides. Do not add a reset button, confirmation dialog, localStorage, network call, library, or external asset reference.
+    - Use accessible labels, visible keyboard focus, semantic buttons, `textContent` for user-controlled rendering, and alt text on each embedded screenshot. New fixed text follows the plain-language and Microsoft-mark rules. Make the deck work at browser widths down to 320 px.
+    - Open the HTML locally and inspect all seven slides by eye. Verify every screenshot is visible with network disabled and no relative PNG load, the deck has only the requested controls and fields, navigation preserves edits, and the downloaded feedback contains every changed Text and feedback value. Do not commit.
+    - Report the final file size, confirm the seven embedded images, and give the exact path the user should open.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests only if this task needs them; no new Playwright tests; keep each test file short.
+
+- [x] 40. Make the storyboard narrative first
+
+  - [x] 40.1 Give each screenshot a full, connected piece of script
+    - Scope: modify only `demo/storyboard.html`. Preserve the seven embedded screenshot images, offline use, Back and Next buttons, feedback download, responsive design, and no-network guarantee. Do not modify video, recorder, narration, budget, README, tests, task files except this task, keys, or any external site or service.
+    - This task supersedes the writing and layout in task 39.1. The short image descriptions are not the story. Make the editable script the main part of every slide. Put a large editable field headed `What the video says` before the screenshot. Put the screenshot below the field, with no caption that repeats the script.
+    - Keep the current order and screenshots: title, GOV.UK, controlled form error, NHS, BBC, Amazon, and controlled scam warning. Write one warm, connected story about Margaret using the web. The title slide has two or three short sentences that set up the problem and promise before Margaret appears. Each other slide has two to four short sentences, about 35 to 65 words, with a clear human reason, an action, and a calm outcome.
+    - Follow this story arc: ordinary online tasks can feel hard; Margaret tries a real GOV.UK task; a page error is explained; she asks for help on a real NHS page; she understands a hard part of a real BBC page; she pauses before sharing information on a real shop page; and she sees a suspicious address handled safely. End the scam slide with a calm choice Margaret makes for herself. The Ghost points and explains while Margaret chooses every action.
+    - Remove the minimal `Text` wording, visible scene technical labels, and descriptions that only name the screenshot. Do not show a second feedback field, timing, implementation notes, site labels, addresses, or extra instructions. At the top, show only one short sentence.
+    - Keep one blank `Your feedback` field below the screenshot. Its prompt says that the user can comment on the words or picture. Keep every script field editable in the browser. The feedback download must export the edited `What the video says` text and feedback for all seven slides, with matching labels. Use `textContent` for user-controlled rendering and keep accessible labels and visible keyboard focus.
+    - Keep all fixed and scripted text within the project plain-language rules: grade 7 or lower, no exclamation marks, and no forbidden marks. Use the existing plain-language and mark checkers only when they can check the HTML without unrelated work. Do not add tests unless strictly needed.
+    - Open the local HTML and review all seven slides by hand. Confirm that the script is the first content after navigation, every screenshot supports the story, and the download includes edited script text and feedback. Do not commit. In the task report, list all seven rewritten scripts and ask the user to review each script beside its screenshot and the complete seven-slide story before any video changes.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests only if this task needs them; no new Playwright tests; keep each test file short.
+
+- [x] 41. Record the story-first demo video
+
+  - [x] 41.1 Turn storyboard version 2 into the recorder's plan
+    - Source: `demo/storyboard-v2.html` and the user's answers of 2026-11-28: blur other companies' logos, name the old helper once in the narration, a length near 165 s is fine (cut the nhs.uk scene first if a live run is too long), and take over the demo files of the earlier session.
+    - Story order (`tools/demo-budget.ts`): the slides "Title" (who it is for, with the Ghost on the first frame and a World Health Organization fact), "Then and now" (the old helper named once, and the Ghost's limits), and "Meet Margaret" (her four jobs); then gov.uk, our own copy of a council form, nhs.uk, and amazon.co.uk, each with a card that names her job; then "A fake PayPal", where an email leads to the lookalike page; then the slides "How it works", "Built with Kiro", and "Closing". The other feature scenes stay in `--full`, and bbc.co.uk joins the extra sites.
+    - On the real websites she clicks the corner Ghost and asks about what she wants to do: "How do I renew my passport?", "How do I find a doctor near me?", and "How do I find a wedding gift?". Logos are blurred with a stylesheet only. Local pages are labelled "Our demo page".
+    - Each page scene shows a caption with what she does, then a fact about how the Ghost works at the key moment.
+    - Unit tests: the story order, the slides (CSS-only fades, the Ghost on the first frame, plain words), the numbers on the Kiro slide against the spec files, and the old helper named once. Check one recording with `--mac-voice --real-sites` by eye; the final run with `--live --elevenlabs --real-sites` is the user's.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the recording above); keep each test file short.
+
+- [x] 42. Make the demo video a story with the Ghost's voice
+
+  - [x] 42.1 Slow the pace, tell a story, show the Ghost coming by itself and talking, and add the features and the tech
+    - Source: the user's notes of 2026-11-29 on the task 41 video: one second between slides or ideas; the second, third, and last slides and the "Next, Then, Last" bridges read like bullet points, so tell a story ("What about shopping?", "Imagine you visit a fishy website, a pirate website"); show the tech stack; show the Ghost icon, and that the Ghost comes by itself after a long pause or quick clicks; add a page with all the features; and show that it can talk.
+    - Pace: one second between the two parts of every scene and slide, and more than one second between scenes (`PART_GAP_S`, `SLIDE_GAP_S`, `NARRATION_TAIL_S`).
+    - Story: the wedding in Spain; the passport on gov.uk, where a ring shows the corner Ghost before she clicks it; our own copy of the passport form (`tests/fixtures/passport-form.html`), where she waits and the Ghost offers help by itself and says it out loud (the long pause is set to its 15 s minimum and plays as a time-lapse with a caption); "What about shopping?" on amazon.co.uk, where the Ghost reads its answer out loud; and "a fishy website, a pirate copy of a real one". nhs.uk moves to the extra sites.
+    - Slides: no bullet lists on the story slides (an invitation, a passport, and a present instead); "Everything it does" lists every feature in four groups; "Under the hood" shows the content script, the service worker, the offscreen page, and the tools.
+    - The Ghost's voice: the recorder keeps each line that the extension asks Gemini's speech model for (`tools/demo-ghost-voice.ts`): with `--live` the real reply, without it a macOS stand-in voice that is not the narrator's. The video plays each line where its words show, the narrator waits for it, and the subtitles mark it "Ghost:".
+    - The caption bar on a real website no longer covers the corner Ghost.
+    - Unit tests: the Ghost's voice helpers, the narrator waiting for the Ghost, the new pace, the story order, and the slide words. Check up to three recordings with `--mac-voice --real-sites` by eye; the final run with `--live --elevenlabs --real-sites` is the user's.
+    - _Requirements: 16.13_
+    - Limits: read only the design.md sections named here; add a few focused unit tests, no new Playwright tests unless this task names them (this task names the recording above); keep each test file short.
+
+  - [x] 42.2 Fix what the user's live run of 2026-11-29 showed
+    - Evidence: the video opened on 3.1 s of a blank page, the gov.uk scene had no card, and the Ghost began 0.3 s and 0.1 s before the narrator had finished.
+    - Each scene first shows a dark page for 1.2 s, cut off later, so its video runs before its card or slide. When the clips are joined, a start with no drawn frame (no dark pixel) is filled with the first drawn frame, so the clip keeps its length and its timing.
+    - The Ghost's first line waits until 0.6 s after the narrator's `before` part.
+    - `--reassemble --elevenlabs` works without a key when every line is kept, so the clips of a live run can be joined again with no request.
+    - Unit tests: the Ghost waiting for the narrator, and the first drawn frame.
+    - _Requirements: 16.13_
+
+  - [x] 42.4 Make every review and submission video reach the real-page goal
+    - Source: the user's feedback of 2026-11-29: a video that asks on the government page and shows \"I can't find that on this page\" before cutting away has missed the goal. Retry an AI answer; this is a video, not the live app.
+    - Normal no-key real-site recordings use a recorded, page-grounded example answer for each story site. It finds the expected control in that page's current Page_Outline, quotes its current label, and the real Ghost Spotlight reaches it. The bubble and caption say \"Recorded example answer\" so it is never presented as live Gemini.
+    - \`--stand-in\` keeps the old deliberately empty answer for tests. A live scene tries Gemini in a fresh page three times. If none reaches the expected control, the video records the same clearly marked page-grounded example instead of showing a failure or abandoning Margaret's task.
+    - Unit tests: the recorded answer has evidence, text, and a selector from the current outline for gov.uk and amazon.co.uk, and it fails closed when the expected control is gone. Check a no-key \`--mac-voice --real-sites\` recording by eye: both story sites show a useful answer and spotlight.
+    - _Requirements: 16.13_
+
 ## Notes
 
 - No optional tasks remain. Every task, including its tests, is required.
@@ -932,7 +1240,29 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     { "id": 82, "tasks": ["27.7"] },
     { "id": 83, "tasks": ["27.8"] },
     { "id": 84, "tasks": ["27.9"] },
-    { "id": 85, "tasks": ["27.10"] }
+    { "id": 85, "tasks": ["27.10"] },
+    { "id": 86, "tasks": ["28.1"] },
+    { "id": 87, "tasks": ["28.2"] },
+    { "id": 88, "tasks": ["29.1"] },
+    { "id": 89, "tasks": ["30.1"] },
+    { "id": 90, "tasks": ["30.2"] },
+    { "id": 91, "tasks": ["31.1"] },
+    { "id": 92, "tasks": ["32.1"] },
+    { "id": 93, "tasks": ["33.1"] },
+    { "id": 94, "tasks": ["33.2"] },
+    { "id": 95, "tasks": ["34.1"] },
+    { "id": 96, "tasks": ["35.1"] },
+    { "id": 97, "tasks": ["35.2"] },
+    { "id": 98, "tasks": ["36.1"] },
+    { "id": 99, "tasks": ["37.1"] },
+    { "id": 100, "tasks": ["38.1"] },
+    { "id": 101, "tasks": ["39.1"] },
+    { "id": 102, "tasks": ["40.1"] },
+    { "id": 103, "tasks": ["41.1"] },
+    { "id": 104, "tasks": ["42.1"] },
+    { "id": 105, "tasks": ["42.2"] },
+    { "id": 106, "tasks": ["42.3"] },
+    { "id": 107, "tasks": ["42.4"] }
   ]
 }
 ```

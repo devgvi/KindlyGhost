@@ -2693,6 +2693,311 @@
         "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
         "timestamp": 1795366660988
       }
+    ],
+    "28.1 Add an intro about the project, \"Real website\" and \"Test page\" labels, and re-time the video": [
+      {
+        "executionId": "f5836372-f150-4be4-9c7c-901d1700fd2d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795436484612
+      },
+      {
+        "executionId": "f5836372-f150-4be4-9c7c-901d1700fd2d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795436485191
+      },
+      {
+        "executionId": "f5836372-f150-4be4-9c7c-901d1700fd2d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795437678765
+      }
+    ],
+    "28.2 Add real-website scenes": [
+      {
+        "executionId": "f5836372-f150-4be4-9c7c-901d1700fd2d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795436484689
+      },
+      {
+        "executionId": "f5836372-f150-4be4-9c7c-901d1700fd2d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795437678871
+      },
+      {
+        "executionId": "f5836372-f150-4be4-9c7c-901d1700fd2d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795439074289
+      }
+    ],
+    "28. Intro and real-website scenes for the demo video": [
+      {
+        "executionId": "f5836372-f150-4be4-9c7c-901d1700fd2d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795439074538
+      }
+    ],
+    "29.1 Stop the video from going out silent or too long": [
+      {
+        "executionId": "a94dde01-64d2-4cc1-9138-89b79b9e1f79",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795442136371
+      },
+      {
+        "executionId": "a94dde01-64d2-4cc1-9138-89b79b9e1f79",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795442584810
+      }
+    ],
+    "29. Make the demo video fail loudly": [
+      {
+        "executionId": "a94dde01-64d2-4cc1-9138-89b79b9e1f79",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795442584900
+      }
+    ],
+    "30.1 Open with a title slide and show more real websites": [
+      {
+        "executionId": "ca47f201-ca0c-4f70-9397-5ec25da46211",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795446365331
+      },
+      {
+        "executionId": "ca47f201-ca0c-4f70-9397-5ec25da46211",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795447516683
+      }
+    ],
+    "30.2 Give the video sound without depending on Gemini's speech limit": [
+      {
+        "executionId": "ca47f201-ca0c-4f70-9397-5ec25da46211",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795447516766
+      },
+      {
+        "executionId": "ca47f201-ca0c-4f70-9397-5ec25da46211",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795448245446
+      }
+    ],
+    "30. Demo video: title slide, more real websites, and sound that always works": [
+      {
+        "executionId": "ca47f201-ca0c-4f70-9397-5ec25da46211",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795448245537
+      }
+    ],
+    "31.1 Record the full video with real websites, watch it by eye, and fix what looks wrong": [
+      {
+        "executionId": "c666b3ff-2ebc-4793-b986-f7b7aec8077e",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795451718411
+      },
+      {
+        "executionId": "c666b3ff-2ebc-4793-b986-f7b7aec8077e",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795453341568
+      }
+    ],
+    "31. Review the Mac-voice demo video": [
+      {
+        "executionId": "c666b3ff-2ebc-4793-b986-f7b7aec8077e",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795453341644
+      }
+    ],
+    "32.1 Natural speed and pauses after each feature": [
+      {
+        "executionId": "937122f3-1d09-4a09-9640-d25974481d6b",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795456697599
+      },
+      {
+        "executionId": "937122f3-1d09-4a09-9640-d25974481d6b",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795458374483
+      }
+    ],
+    "32. Make the demo video calmer": [
+      {
+        "executionId": "937122f3-1d09-4a09-9640-d25974481d6b",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795458374579
+      }
+    ],
+    "33.1 Slow story-style opening and a line before each scene's action": [
+      {
+        "executionId": "54669af0-88c9-4485-9c86-998ef520960d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795464518804
+      },
+      {
+        "executionId": "54669af0-88c9-4485-9c86-998ef520960d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795470090310
+      }
+    ],
+    "33.2 Calm Gemini voice with few speech requests": [
+      {
+        "executionId": "54669af0-88c9-4485-9c86-998ef520960d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795470090440
+      },
+      {
+        "executionId": "54669af0-88c9-4485-9c86-998ef520960d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795471083682
+      }
+    ],
+    "33. A calmer story and the Gemini voice": [
+      {
+        "executionId": "54669af0-88c9-4485-9c86-998ef520960d",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795471083810
+      }
+    ],
+    "34.1 Add an --elevenlabs voice option to the recorder": [
+      {
+        "executionId": "fd0a159b-d80a-49c6-8a2f-2f8c6ea4c598",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795501635359
+      },
+      {
+        "executionId": "fd0a159b-d80a-49c6-8a2f-2f8c6ea4c598",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795501993467
+      }
+    ],
+    "34. ElevenLabs voice for the demo video": [
+      {
+        "executionId": "fd0a159b-d80a-49c6-8a2f-2f8c6ea4c598",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795501993605
+      }
+    ],
+    "35.1 Show the real ElevenLabs error and add a one-request voice check": [
+      {
+        "executionId": "8fd4aac4-506c-494a-b8f9-485757156b84",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795514905414
+      },
+      {
+        "executionId": "8fd4aac4-506c-494a-b8f9-485757156b84",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795515468444
+      }
+    ],
+    "35.2 Keep --live recordings under the length limit": [
+      {
+        "executionId": "8fd4aac4-506c-494a-b8f9-485757156b84",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795515469123
+      },
+      {
+        "executionId": "8fd4aac4-506c-494a-b8f9-485757156b84",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795516134253
+      }
+    ],
+    "35. Fix the ElevenLabs 400 and the length of live runs": [
+      {
+        "executionId": "8fd4aac4-506c-494a-b8f9-485757156b84",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795516134337
+      }
+    ],
+    "36.1 Cut \"My details\" from the default video": [
+      {
+        "executionId": "8b28cb72-7279-43f9-a082-d48d0351e51f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795519270897
+      },
+      {
+        "executionId": "8b28cb72-7279-43f9-a082-d48d0351e51f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795519383756
+      }
+    ],
+    "36. Fit the live video under the limit": [
+      {
+        "executionId": "8b28cb72-7279-43f9-a082-d48d0351e51f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795519383801
+      }
+    ],
+    "37.1 Create an editable HTML storyboard before changing the video": [
+      {
+        "executionId": "c02da5be-3b61-4def-9d8a-0c73821c4908",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795524223307
+      },
+      {
+        "executionId": "c02da5be-3b61-4def-9d8a-0c73821c4908",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795525255984
+      }
+    ],
+    "37. Approve a connected video storyboard": [
+      {
+        "executionId": "c02da5be-3b61-4def-9d8a-0c73821c4908",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795525256092
+      }
+    ],
+    "38.1 Show a screenshot, the words, and feedback boxes for each scene": [
+      {
+        "executionId": "bbb769cb-a4a6-4406-ae6d-0bb9ad1b5f3f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795537883316
+      },
+      {
+        "executionId": "bbb769cb-a4a6-4406-ae6d-0bb9ad1b5f3f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795538143411
+      }
+    ],
+    "38. Simplify the storyboard review": [
+      {
+        "executionId": "bbb769cb-a4a6-4406-ae6d-0bb9ad1b5f3f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795538143486
+      }
+    ],
+    "39.1 Replace the review board with one screenshot, text, and comment per slide": [
+      {
+        "executionId": "d281bb02-2564-4c17-b4d7-d55580000e4f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795540333252
+      },
+      {
+        "executionId": "d281bb02-2564-4c17-b4d7-d55580000e4f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795540935409
+      }
+    ],
+    "39. Make the storyboard a simple screenshot deck": [
+      {
+        "executionId": "d281bb02-2564-4c17-b4d7-d55580000e4f",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795540935524
+      }
+    ],
+    "40.1 Give each screenshot a full, connected piece of script": [
+      {
+        "executionId": "87c0575b-93b4-4c7e-b0d1-5e23699da419",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795542182349
+      },
+      {
+        "executionId": "87c0575b-93b4-4c7e-b0d1-5e23699da419",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795542963909
+      }
+    ],
+    "40. Make the storyboard narrative first": [
+      {
+        "executionId": "87c0575b-93b4-4c7e-b0d1-5e23699da419",
+        "chatSessionId": "sess_152a8e5e-38b7-444d-b0c9-01b5351f2a19",
+        "timestamp": 1795542963988
+      }
     ]
   }
 }

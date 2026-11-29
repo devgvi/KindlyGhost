@@ -47,9 +47,11 @@ function questionAnswer(question: string, selection = ''): { evidence: string; a
 }
 
 // ---------------------------------------------------------------------------------------------
-// The four fixture pages. A page is told apart by its title, which may start with "Error: ".
+// The fixture pages. A page is told apart by its title, which may start with "Error: ".
 
 const GOVERNMENT = "Apply for an older person's bus pass";
+/** Task 42.1: the demo's own copy of a passport form (tests/fixtures/passport-form.html). */
+const PASSPORT = 'Renew your passport';
 const SIGN_UP = 'Join the newsletter';
 const CHECKOUT = 'Checkout - Brightwater Home Store';
 const COOKIES = 'Sign in - The Evening Courier';
@@ -63,6 +65,10 @@ function summaryFor(outline: PageOutline): SummaryAnswer | null {
       purpose: 'This page is a form to apply for a bus pass.',
       wants: 'It asks for your full name, your National Insurance number, and your postcode.',
     };
+    return outline.formErrors.length > 0 ? { ...answer, extra: 'Some of the boxes are empty, so the page asks you to fill them in.' } : answer;
+  }
+  if (title.includes(PASSPORT)) {
+    const answer: SummaryAnswer = { purpose: 'This page is a form to renew your passport.', wants: 'It asks for your full name, your passport number, and your postcode.' };
     return outline.formErrors.length > 0 ? { ...answer, extra: 'Some of the boxes are empty, so the page asks you to fill them in.' } : answer;
   }
   if (title.includes(SIGN_UP)) {
@@ -109,6 +115,15 @@ const PLANS: readonly { when: string; plan: Plan }[] = [
     plan: [
       ['Full name', 'Type your full name in the "Full name" box.'],
       ['National Insurance number', 'Type your National Insurance number in the "National Insurance number" box.'],
+      ['Postcode', 'Type your postcode in the "Postcode" box.'],
+      ['Continue', 'When all three boxes are full, press "Continue".'],
+    ],
+  },
+  {
+    when: PASSPORT,
+    plan: [
+      ['Full name', 'Type your full name in the "Full name" box.'],
+      ['Passport number', 'Type the number from your old passport in the "Passport number" box.'],
       ['Postcode', 'Type your postcode in the "Postcode" box.'],
       ['Continue', 'When all three boxes are full, press "Continue".'],
     ],

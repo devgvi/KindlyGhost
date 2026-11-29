@@ -8,6 +8,13 @@ clicks, types, submits a form, or leaves a page for you. You stay in charge.
 A family member or carer can set it up with you. The Ghost speaks plain English at reading
 grade 7 or lower.
 
+## For judges
+
+Kindly Ghost is a Kiroween 2026 Resurrection entry for desktop Google Chrome. It brings back
+proactive help in a form that waits, explains, and never acts for the User. To try it, follow
+[Build and load it](#build-and-load-it). Read [how Kiro built it](docs/kiro-writeup.md) for the
+spec, steering, hooks, MCP replay, and property tests.
+
 ## What it does
 
 **Help when you are stuck**
@@ -150,10 +157,141 @@ few minutes, so the same question gets the same answer.
 | `npm run record:demo` | Records the demo video with recorded answers and no sound |
 | `npm run dev:browser` | Opens Chrome with the dev build and a debugging port |
 
-`record:demo` takes options after `--`. `--live` uses the real Gemini for answers.
-`--narrate` adds a narration in Gemini's voice. `--stand-in` runs the live checks against
-recorded answers with no key. `--fake-narration` mixes a test tone and calls no API. It needs
-ffmpeg. The key is never printed or saved.
+`record:demo` takes options after `--`. `--live` uses the real Gemini for answers. Without `--live`, the two story scenes
+on real websites use recorded page-grounded example answers, visibly marked "recorded example", so a no-key review still
+shows Margaret reaching the right control. `--stand-in` keeps the deliberately empty answer path for testing retries.
+`--narrate` adds a narration in Gemini's voice. `--fake-narration` mixes a test tone and calls no API. It needs
+ffmpeg. The key is never printed or saved. `--real-sites`, `--more-sites`, and `--full` are explained below.
+
+With `--narrate`, the run stops with a non-zero exit code and writes no video if a scene has no
+audio (add `--allow-silent` to write it anyway) or if the video is over 175 s (add `--allow-long`).
+Audio already made is kept, so run the same command again to finish.
+
+`--mac-voice` (Macs only) makes the sound with the built-in `say` command, with no key and no
+request. Alone, it reads every scene. With `--narrate`, it keeps the Gemini audio already saved in
+`demo/narration/` and fills only the gaps (Gemini is not asked). It picks Samantha, Ava, Allison,
+Serena, or Daniel, whichever is installed first (Premium and Enhanced versions first), or the
+default voice, and prints the name. The files are kept in `demo/narration-mac/`. This voice
+sounds less natural than Gemini's voice. Run again with `--narrate` later to replace it. Every
+voice is levelled to about -16 LUFS in the final mix. The run prints the mean volume of the sound
+and warns if it is below -30 dB. The `--fake-narration` tone is about -20 dB and is named "test
+tone, not a voice" in the report.
+
+The demo video tells one story (tasks 41.1 to 42.4), with one second of calm between ideas. The title slide says
+who Kindly Ghost is for, older people and people with a disability, and shows the Ghost pointing at a button from the
+first frame. The next slide says what old idea it brings back and what it fixes. Then Margaret, who is 78, is invited to
+a wedding in Spain, so she needs a new passport and a present. On gov.uk a soft ring shows the small Ghost in the corner,
+and she clicks it and asks. On our own copy of the passport form she waits without typing, and the Ghost offers help by
+itself and says it out loud. In the demo the long pause is set to its 15-second minimum (the default is 45 seconds), and
+the wait plays fast with a caption that says how long it was. "What about shopping?" leads to amazon.co.uk, where the
+Ghost reads its answer out loud. Then "a fishy website, a pirate copy of a real one" leads to the lookalike page. Margaret
+presses "Ask someone I trust". Her saved phone opens a text to Anna, with the number blurred, and Margaret presses Send in
+her own text app. The video uses a local stand-in of that app, so no real text is sent. A feature montage then brings in
+help, talk, safety, and control one panel at a time while the narrator speaks. Three slides follow: the tech under the hood,
+how Kiro built it, and the end of her story. The poster
+(`demo/kindly-ghost-demo-poster.png`) is a frame of the title slide once its parts have faded in. Other companies' logos
+are blurred, and so are the pictures on the real websites. Our own pages are labelled "Our demo page". The numbers on
+screen come from the World Health Organization's "Disability" fact sheet (1 in 6 people) and the FBI's 2025 Elder Fraud
+Report (people over 60 in the United States lost about $7.7 billion to online crime).
+Every scene has two narration parts, `before` and `after` (in `tools/demo-narration.ts` and `demo/narration.json`).
+`before` starts 0.5 s into the scene, over its title card. `after` starts at the key moment. Each slide holds until
+1.2 s after its narration ends.
+
+The Ghost's own voice is in the video too. Playwright records no sound, so the recorder keeps each line that the extension
+asks Gemini's speech model for, in `demo/ghost-voice/`, and plays it where its words show in the bubble. The narrator
+waits until the Ghost has finished, and the subtitles mark its lines "Ghost:". With `--live` it is the Ghost's real
+voice. Without `--live` a macOS voice that is not the narrator's stands in for it, and no request leaves the computer. A
+line that is already in `demo/ghost-voice/` is never asked for again.
+
+Two options help with testing: `--opening` records only the three opening slides into
+`demo/opening/`, and `--reassemble` joins the clips of the last recording again, with no new recording.
+`--real-sites` adds the two real websites of the story: gov.uk (passport page) and amazon.co.uk. Without `--live`, the
+recorder gives each story site a recorded, page-grounded example answer and spotlight, visibly marked "recorded example",
+so a review video never abandons Margaret's goal with "I can't find that on this page." With `--live`, Gemini gets up to
+three fresh-page tries to reach the expected control. When all three fail, the video uses the same clearly marked recorded
+example instead of showing a failure. `--more-sites` adds four more: nhs.uk ("find a GP" page), bbc.co.uk/news, ageuk.org.uk, and
+nationwide.co.uk (a bank's front page, never signed in). The list is in
+`tools/demo-real-sites.ts`. A site may change, so a scene may need a new address or a new target
+later. A site that cannot load is skipped with a warning, and the rest of the video is still made.
+The script never clicks a site's links or buttons, never types in its forms, and never signs in.
+
+The video is paced calmly. No stretch plays faster than 2x, key moments play at normal speed, and
+each scene holds for 1.2 seconds after its key moment. The one exception is the long pause on the passport form, which
+plays fast like a time-lapse, with a caption. To keep to one story and stay at or under 175 seconds, the scenes "Stuck
+on a form", "Always there", "A page error", "Ask the Ghost", "My details", "Ask the Ghost about this", "Careful with
+passwords and cards", "No nagging", "Warnings", "Is this safe?", and "Settings" are not in the submission cut. They are
+in the `--full` video, and the slide "All that Kindly Ghost does" names every feature. `--full` records every scene and all six real websites at the same pace, with no length limit.
+It prints "full tour, not for the submission" and writes `demo/kindly-ghost-demo-full.mp4` (and its
+own `.srt` file), so it never replaces `demo/kindly-ghost-demo.mp4`. The time budget is in
+`tools/demo-budget.ts`, adds up to at most 170 seconds, and is printed at the start of each run. The
+end of the run prints the final lengths and the fastest stretch of each scene. A better voice can be
+added later.
+
+With `--live`, the scenes wait for real Gemini answers while the Ghost shows "I'm reading this page. It
+takes a few seconds." That waiting stretch is dull to watch, so it plays at up to 8x. The answer showing
+and the 1.2 second pause stay at normal speed, and the 2x limit still holds for every other stretch and
+for every run without `--live`. In a live scene the narration starts at the moment the answer shows, so
+it never talks over the wait. The end of the run prints, for each scene, its raw length, its final
+length, and its fastest stretch. If a live run would be over 175 seconds, it prints the three longest
+scenes and "Run again without --live for the real-websites scenes, or use --allow-long", and it writes
+no video. The recording with `--mac-voice` and no `--live` is for checking. A `--live` run with the
+final voice is the last step.
+
+### Final recording
+
+First check that Gemini answers the questions of the story on the real websites, with your key set in the terminal:
+`npm run check:real-sites`. The last lines of `tools/real-sites.txt` hold those questions. The live run also asks
+Gemini's speech model for the Ghost's own lines, a few requests that count toward Gemini's daily speech limit. Those
+lines are kept, so a run again does not ask for them.
+
+For the final video, with Gemini's answers and Gemini's voice, run this one command:
+
+```
+GEMINI_API_KEY=<your key> npm run record:demo -- --live --narrate --real-sites
+```
+
+The final video always uses `--narrate`, which is Gemini's voice (Sulafat, read slowly and calmly).
+`--mac-voice` and `--fake-narration` are only for testing the mix without Gemini. The run makes one
+speech request for each scene, not for each line: the two lines of a scene go in one request with a
+long pause between them, and the sound is cut apart at that pause. Before the first request, the run
+prints how many requests it will make. If it finds no clear pause, it asks for the two lines
+separately.
+
+The key is set in that command only and is never saved in a file. Gemini's free speech limit may
+stop the run. The audio already made is kept in `demo/narration/`, so run the same command again
+later to finish: a scene already in the cache makes no new request.
+
+#### With an ElevenLabs voice
+
+`--elevenlabs` reads the narration with ElevenLabs instead of Gemini. Set the key in the terminal
+first. Nothing shows while you type, and the key is never saved in a file:
+
+```
+read -s ELEVENLABS_API_KEY && export ELEVENLABS_API_KEY
+npm run record:demo -- --elevenlabs --real-sites
+```
+
+- `--live` needs `GEMINI_API_KEY` too. It can be combined with `--elevenlabs`, to get Gemini's answers
+  in the Ghost's bubbles with an ElevenLabs voice.
+- `--elevenlabs` does not work with `--narrate`, `--mac-voice`, or `--fake-narration`. The run says so
+  and stops before any request.
+- The run makes one request for each narration line, with the model `eleven_multilingual_v2` and a slow,
+  calm voice (speed 0.9). Before the first request it prints how many requests and characters it will
+  use. ElevenLabs bills by characters, and the free plan has about 10,000 a month. The run warns when
+  it needs more than 3,000.
+- The audio is kept in `demo/narration-elevenlabs/`, so a run again makes no request for audio already
+  made. If ElevenLabs stops the run, run the same command again.
+- The default voice is Sarah. Set `ELEVENLABS_VOICE_ID` to use another voice. ElevenLabs says that its
+  Default voices only work for accounts made before March 2026, and that Voice Library voices are not
+  open to free-plan keys on the API. If the run says that your plan cannot use the voice, choose one
+  that your plan can use.
+- If a request fails, the run prints the reason that ElevenLabs gives. A refused option (the audio type,
+  the speed, the text before or after a line, or the voice settings) is tried once more without it, and
+  one plain line says what was left out.
+- To join the clips of the last run again with no new recording and no request, for example after a fix to the mix, run
+  `npm run record:demo -- --reassemble --elevenlabs --real-sites`. It needs no key when every line is already kept.
+- To check the key and the voice with one small request, and to see the reason of a failure, run
+  `npm run record:demo -- --elevenlabs --check-voice`. It writes `demo/voice-check.wav` and records nothing.
 
 A commit runs `tools/pre-commit.sh`: it stops if Git ignores any file under `.kiro/`, then runs
 every property test. `npm install` installs it into `.git/hooks/pre-commit` and never changes Git
