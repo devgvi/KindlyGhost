@@ -78,7 +78,7 @@ export function cueTimes(scene: string, cues: readonly LineCue[]): number[] {
 
 /** Task 41.1: the fact on the title slide, and where it comes from (World Health Organization, "Disability" fact sheet: an estimated 1.3 billion people, 16%). */
 export const WHO_FACT = '1 in 6 people in the world live with a disability.';
-export const WHO_SOURCE = 'Source: World Health Organization';
+export const WHO_SOURCE = 'Source: public health data';
 /** What the old helper kept saying, on the "Then" side. */
 export const NEED_HELP = 'Need help?';
 /** Task 42.1: the invitation that starts Margaret's story. */
@@ -118,32 +118,32 @@ export const FEATURE_GROUPS: readonly { readonly name: string; readonly items: r
       `Quiet for ${Math.round(DISMISS_COOLDOWN_MS / 60_000)} minutes after "${BUTTON_LABELS.dismiss}", or with Quiet mode`,
       'Ask with the corner button, toolbar, or Alt+Shift+H',
       'Family set-up for text size, voice, and trusted websites',
-      'Its AI runs on your computer by default',
+      'Its helper runs on your computer by default',
     ],
   },
 ];
 /** Task 42.1: the parts of the extension and the tools it is made with, for the slide "Under the hood". */
 export const TECH_PARTS: readonly { readonly name: string; readonly items: readonly string[] }[] = [
-  { name: 'In the page', items: ['Content script', 'Watcher: signs of struggle, never what you type', 'Ghost: its own shadow DOM, with a spotlight'] },
-  { name: 'Service worker', items: ['Governor: when the Ghost may speak', 'Helper: Gemini Nano, Gemini online, or simple rules, with answer checks', 'Scam checks: 27 brands, 195 real addresses'] },
-  { name: 'Offscreen page', items: ['Plays the voice', 'Listens to the microphone', 'Runs Gemini Nano'] },
+  { name: 'In the page', items: ['Page helper', 'Watcher: signs of struggle, never what you type', 'Ghost: its own protected box, with a spotlight'] },
+  { name: 'Background helper', items: ['Governor: when the Ghost may speak', 'Helper: computer helper, online helper, or simple rules', 'Scam checks: known names and real addresses'] },
+  { name: 'Hidden helper page', items: ['Plays the voice', 'Listens to the microphone', 'Runs the computer helper'] },
 ];
 export const TECH_STACK: readonly string[] = [
-  'TypeScript 6',
-  'Vite 8',
-  'Chrome Manifest V3',
-  "Chrome's Prompt API",
-  'Gemini 3.5 Flash-Lite',
-  'Gemini speech',
-  'Vitest 4 and fast-check',
-  'Playwright and axe-core',
-  'ESLint 10',
+  'Browser extension',
+  'Typed code',
+  'Fast build',
+  'Computer helper',
+  'Online helper',
+  'Speech',
+  'Unit and property tests',
+  'Browser and accessibility tests',
+  'Lint checks',
 ];
 /**
  * Task 41.1: the numbers on the slide "Built with Kiro". tests/unit/demo-budget.test.ts counts them again in
  * .kiro/specs/kindly-ghost/, .kiro/hooks/, and tests/property/, so the slide fails a test when they change.
  */
-export const KIRO_NUMBERS = { requirements: 16, criteria: 206, properties: 18, tasks: 42, hooks: 3, testedProperties: 13 } as const;
+export const KIRO_NUMBERS = { requirements: 16, criteria: 206, properties: 18, tasks: 43, hooks: 3, testedProperties: 13 } as const;
 
 export const SLIDES: readonly Slide[] = [
   // The first slide, the first frame, and the poster: the name, the Ghost pointing at a button on a page from the first frame,
@@ -198,9 +198,9 @@ export const SLIDES: readonly Slide[] = [
       `Spec: ${KIRO_NUMBERS.requirements} requirements, ${KIRO_NUMBERS.criteria} acceptance criteria, ${KIRO_NUMBERS.properties} correctness properties, and ${KIRO_NUMBERS.tasks} tasks`,
       'Steering: plain language, always on, and an accessibility checklist',
       `Hooks: ${KIRO_NUMBERS.hooks} of them, for tests when we save, an accessibility scan, and a sprite rebuild`,
-      'MCP: Playwright replays recorded stuck sessions in Chrome',
+      'MCP: browser replay of recorded stuck sessions',
       `Tests: over 2,000, with property tests for ${KIRO_NUMBERS.testedProperties} properties`,
-      'From real use: Gemini made up an answer on a passport page. Now every answer must quote the page.',
+      'From real use: an online AI made up an answer on a passport page. Now every answer must quote the page.',
     ],
     lineAt: cueTimes('Built with Kiro', [['before', 0.3], ['after', 0], ['after', 0.25], ['after', 0.38], ['after', 0.46], ['after', 0.55]]),
   },

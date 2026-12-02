@@ -9,7 +9,6 @@ import {
   cuesOf,
   fakeWav,
   makeLogger,
-  NAMED_ONCE,
   narrationKey,
   NARRATION,
   planScenes,
@@ -33,24 +32,21 @@ describe('demo narration script', () => {
     for (const caption of CAPTIONS) expect(scenes).toContain(caption.scene);
   });
 
-  it.each(NARRATION.map((each) => [each.scene, each.before, each.after] as const))('"%s" has a short plain `before` and `after`, both calm', (scene, before, after) => {
+  it.each(NARRATION.map((each) => [each.scene, each.before, each.after] as const))('"%s" has a short plain `before` and `after`, both calm', (_scene, before, after) => {
     // Task 41.1: a `before` part tells what she does on the way to the key moment, such as clicking the Ghost and asking,
     // so it may have up to 24 words (it was 14 when `before` was only said over the title card).
-    for (const [part, text, most, sentences] of [['before', before, 24, 2], ['after', after, 34, 3]] as const) {
+    for (const [text, most, sentences] of [[before, 24, 2], [after, 34, 3]] as const) {
       const domain = /\b[a-z0-9]+\.com\b/.exec(text)?.[0];
       expect(checkPlainLanguage(text, domain === undefined ? {} : { domain }).ok).toBe(true);
       expect(text.split(/\s+/).length).toBeLessThanOrEqual(most);
       expect(text.split(/(?<=[.?])\s+/).length).toBeLessThanOrEqual(sentences);
       expect(text).not.toMatch(/!|\b[A-Z]{2,}\b/);
-      expect(findMicrosoftMarks(text)).toEqual(scene === NAMED_ONCE.scene && part === NAMED_ONCE.part ? [NAMED_ONCE.name] : []);
+      expect(findMicrosoftMarks(text)).toEqual([]);
     }
   });
 
-  it('names the old helper once in the whole video, and in no caption (task 41.1)', () => {
-    const spoken = NARRATION.flatMap((each) => [each.before, each.after]).join(' ');
-    expect(spoken.match(new RegExp(NAMED_ONCE.name, 'gi'))).toHaveLength(1);
-    expect(NARRATION.find((each) => each.scene === NAMED_ONCE.scene)?.[NAMED_ONCE.part]).toContain(NAMED_ONCE.name);
-    for (const text of [...NARRATION.map((each) => each.caption), ...CAPTIONS.map((each) => each.caption)]) expect(findMicrosoftMarks(text)).toEqual([]);
+  it('keeps every outside assistant character name out of narration and captions (task 43.1)', () => {
+    for (const text of [...NARRATION.flatMap((each) => [each.before, each.after, each.caption]), ...CAPTIONS.map((each) => each.caption)]) expect(findMicrosoftMarks(text)).toEqual([]);
   });
 
   it('gives every scene a `before` and an `after`, and `narration` is the two together', () => {

@@ -239,23 +239,22 @@ final voice is the last step.
 
 ### Final recording
 
-First check that Gemini answers the questions of the story on the real websites, with your key set in the terminal:
-`npm run check:real-sites`. The last lines of `tools/real-sites.txt` hold those questions. The live run also asks
-Gemini's speech model for the Ghost's own lines, a few requests that count toward Gemini's daily speech limit. Those
-lines are kept, so a run again does not ask for them.
+The public submission video uses original local passport, gift-shop, and suspicious-message pages. This avoids showing
+third-party trademarks in the video while still showing the extension working end to end. It uses `--submission`, which
+writes its own `demo/kindly-ghost-submission.mp4` file. The live run asks the online helper for the two story answers and
+asks its speech model for the Ghost's own lines. Those lines are kept, so a run again does not ask for them.
 
-For the final video, with Gemini's answers and Gemini's voice, run this one command:
+For the final no-brand video, set both keys in the terminal and run:
 
 ```
-GEMINI_API_KEY=<your key> npm run record:demo -- --live --narrate --real-sites
+read -s GEMINI_API_KEY && export GEMINI_API_KEY
+read -s ELEVENLABS_API_KEY && export ELEVENLABS_API_KEY
+npm run record:demo -- --submission --live --elevenlabs
 ```
 
-The final video always uses `--narrate`, which is Gemini's voice (Sulafat, read slowly and calmly).
-`--mac-voice` and `--fake-narration` are only for testing the mix without Gemini. The run makes one
-speech request for each scene, not for each line: the two lines of a scene go in one request with a
-long pause between them, and the sound is cut apart at that pause. Before the first request, the run
-prints how many requests it will make. If it finds no clear pause, it asks for the two lines
-separately.
+The final video uses ElevenLabs for the narrator and the online helper's voice for the Ghost. If a live answer does not
+reach the correct control after three fresh-page tries, the recorder uses a visibly marked, page-grounded recorded example
+rather than showing a failure. `--mac-voice` and `--fake-narration` are only for checking the mix without a key.
 
 The key is set in that command only and is never saved in a file. Gemini's free speech limit may
 stop the run. The audio already made is kept in `demo/narration/`, so run the same command again
@@ -263,16 +262,16 @@ later to finish: a scene already in the cache makes no new request.
 
 #### With an ElevenLabs voice
 
-`--elevenlabs` reads the narration with ElevenLabs instead of Gemini. Set the key in the terminal
-first. Nothing shows while you type, and the key is never saved in a file:
+`--elevenlabs` reads the narrator with ElevenLabs instead of the online helper's speech model. Set both keys in the terminal
+first. Nothing shows while you type, and the keys are never saved in a file:
 
 ```
+read -s GEMINI_API_KEY && export GEMINI_API_KEY
 read -s ELEVENLABS_API_KEY && export ELEVENLABS_API_KEY
-npm run record:demo -- --elevenlabs --real-sites
+npm run record:demo -- --submission --live --elevenlabs
 ```
 
-- `--live` needs `GEMINI_API_KEY` too. It can be combined with `--elevenlabs`, to get Gemini's answers
-  in the Ghost's bubbles with an ElevenLabs voice.
+- `--live` needs `GEMINI_API_KEY`. With `--submission`, it gives the original local pages online-helper answers and its voice for the Ghost.
 - `--elevenlabs` does not work with `--narrate`, `--mac-voice`, or `--fake-narration`. The run says so
   and stops before any request.
 - The run makes one request for each narration line, with the model `eleven_multilingual_v2` and a slow,
@@ -289,7 +288,7 @@ npm run record:demo -- --elevenlabs --real-sites
   the speed, the text before or after a line, or the voice settings) is tried once more without it, and
   one plain line says what was left out.
 - To join the clips of the last run again with no new recording and no request, for example after a fix to the mix, run
-  `npm run record:demo -- --reassemble --elevenlabs --real-sites`. It needs no key when every line is already kept.
+  `npm run record:demo -- --submission --reassemble --elevenlabs`. It needs no key when every line is already kept.
 - To check the key and the voice with one small request, and to see the reason of a failure, run
   `npm run record:demo -- --elevenlabs --check-voice`. It writes `demo/voice-check.wav` and records nothing.
 

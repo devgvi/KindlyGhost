@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- An original gift-shop page for the no-brand submission video (task 43.1). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Gift shop</title>
+    <style>
+      body { margin: 0; font: 18px/1.45 Arial, sans-serif; color: #17213d; background: #f6f3f0; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 16px 54px; color: #fff; background: #7a3851; }
+      header strong { font-size: 24px; }
+      main { max-width: 1120px; margin: 0 auto; padding: 44px 54px; }
+      h1 { margin: 0 0 10px; font-size: 46px; }
+      .search { display: flex; gap: 12px; max-width: 720px; margin: 30px 0 42px; }
+      label { display: block; margin-bottom: 8px; font-weight: 700; }
+      input { flex: 1; min-height: 52px; padding: 10px 14px; border: 2px solid #53627e; border-radius: 6px; font: inherit; }
+      button { min-height: 52px; padding: 10px 22px; border: 0; border-radius: 6px; color: #fff; background: #126f3d; cursor: pointer; font: inherit; font-weight: 700; }
+      input:focus-visible, button:focus-visible { outline: 3px solid #1769e0; outline-offset: 3px; }
+      .gifts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+      .gift { min-height: 180px; padding: 22px; border-radius: 14px; background: #fff; box-shadow: 0 3px 12px rgb(0 0 0 / 0.12); }
+      .gift span { display: block; width: 62px; height: 62px; margin-bottom: 18px; border-radius: 12px; background: #f2c8a1; }
+    </style>
+  </head>
+  <body>
+    <header><strong>Gift shop</strong><span>Find a present</span></header>
+    <main>
+      <h1>Find a wedding gift</h1>
+      <p>Search for something the couple will enjoy.</p>
+      <div class="search">
+        <div style="flex: 1"><label for="gift-search">Search for a present</label><input id="gift-search" type="search" placeholder="Try: photo frame" autocomplete="off"></div>
+        <button type="button">Search</button>
+      </div>
+      <section class="gifts" aria-label="Gift ideas">
+        <article class="gift"><span></span>Photo frame</article>
+        <article class="gift"><span></span>Tea set</article>
+        <article class="gift"><span></span>Garden book</article>
+      </section>
+    </main>
+  </body>
+</html>

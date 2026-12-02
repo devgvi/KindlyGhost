@@ -19,9 +19,10 @@ import {
   sceneBudget,
   SCENE_BUDGET,
   siteLabel,
+  SUBMISSION_SCENES,
 } from '../../tools/demo-budget.ts';
 import { CAPTIONS } from '../../tools/demo-captions.ts';
-import { checkRun, MAX_VIDEO_S, NAMED_ONCE, NARRATION, planScenes, SLIDE_HOLD_S } from '../../tools/demo-narration.ts';
+import { checkRun, MAX_VIDEO_S, NARRATION, planScenes, SLIDE_HOLD_S } from '../../tools/demo-narration.ts';
 import { realSitesFor, REAL_SITES } from '../../tools/demo-real-sites.ts';
 import { INVITATION, KIRO_NUMBERS, SLIDES } from '../../tools/demo-slides.ts';
 import { findMicrosoftMarks } from '../../src/shared/microsoft-marks.ts';
@@ -132,9 +133,21 @@ describe('the plan of a run', () => {
     expect(budgetLines().join('\n')).toMatch(/My details.*not in this run: cut, only with --full/);
   });
 
+  it('makes a no-brand submission cut from original local pages, in its own video file', () => {
+    const submission = demoPlan(flags('--submission'));
+    expect(submission.submission).toBe(true);
+    expect(submission.scenes).toEqual(SUBMISSION_SCENES);
+    expect(submission.realSites).toBe(false);
+    expect(submission.video).toBe('kindly-ghost-submission.mp4');
+    expect(submission.subtitles).toBe('kindly-ghost-submission.srt');
+    expect(submission.poster).toBe('kindly-ghost-submission-poster.png');
+    expect(submission.lengthStop).toBe(true);
+    expect(budgetTotal(false, flags('--submission'))).toBeLessThanOrEqual(BUDGET_LIMIT_S);
+  });
+
   it('records every scene with --full, skips the length stop, and writes its own files', () => {
     const full = demoPlan(flags('--full'));
-    expect(full.scenes).toEqual(NARRATION.map((each) => each.scene));
+    expect(full.scenes).toEqual(SCENE_BUDGET.filter((each) => each.submission !== true).map((each) => each.scene));
     expect(full.lengthStop).toBe(false);
     expect(full.video).toBe('kindly-ghost-demo-full.mp4');
     expect(full.subtitles).toBe('kindly-ghost-demo-full.srt');
@@ -209,15 +222,13 @@ describe('the slides', () => {
     expect(readdirSync(new URL('../../tests/property/', import.meta.url)).filter((name) => /^property-\d+\.test\.ts$/.test(name))).toHaveLength(KIRO_NUMBERS.testedProperties);
   });
 
-  it.each(lines.map((each) => [each.scene, each.before, each.after, each.caption] as const))('"%s" narration is plain, calm, and truthful', (scene, before, after, caption) => {
+  it.each(lines.map((each) => [each.scene, each.before, each.after, each.caption] as const))('"%s" narration is plain, calm, and truthful', (_scene, before, after, caption) => {
     for (const text of [before, after, caption]) {
       expect(checkPlainLanguage(text).ok).toBe(true);
       expect(text).not.toMatch(/!|\d+\s?%/);
       expect(text).not.toMatch(/clippit|merlin|office assistant|microsoft/i);
     }
-    // Task 41.1: the old helper is named once, in the `before` part of "Then and now", and nowhere else.
-    for (const [part, text] of [['before', before], ['after', after], ['caption', caption]] as const) {
-      expect(findMicrosoftMarks(text)).toEqual(scene === NAMED_ONCE.scene && part === NAMED_ONCE.part ? [NAMED_ONCE.name] : []);
-    }
+    // The public submission video has no outside assistant character names.
+    for (const text of [before, after, caption]) expect(findMicrosoftMarks(text)).toEqual([]);
   });
 });

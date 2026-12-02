@@ -25,7 +25,14 @@ const LETTER_WORDS = 'winter fuel payment';
 const LETTER = 'A letter about your winter payment';
 
 /** The fixed answer to one question about the page. A question about selected words has `selection`. */
-function questionAnswer(question: string, selection = ''): { evidence: string; answer: string; target?: string } {
+function questionAnswer(question: string, selection = '', outline?: PageOutline): { evidence: string; answer: string; target?: string } {
+  const lower = question.toLowerCase();
+  if (outline?.title.includes(PASSPORT_START) && lower.includes('passport')) {
+    return { evidence: 'Start application', answer: 'Press "Start application" to begin your passport renewal.', target: '#start-application' };
+  }
+  if (outline?.title.includes(GIFT_SHOP) && (lower.includes('gift') || lower.includes('present'))) {
+    return { evidence: 'Search for a present', answer: 'Type what you want in the "Search for a present" box.', target: '#gift-search' };
+  }
   if (selection.toLowerCase().includes(LETTER_WORDS)) {
     // The quote is in the selected paragraph, so it passes the evidence check. The words are plain, and "opt out" is explained.
     return {
@@ -33,10 +40,10 @@ function questionAnswer(question: string, selection = ''): { evidence: string; a
       answer: 'This means the money is paid to you without you asking. If you do not want it, you must say no before the deadline.',
     };
   }
-  if (question.includes('postcode')) {
+  if (lower.includes('postcode')) {
     return { evidence: 'Postcode', answer: 'Type your postcode in the "Postcode" box.', target: '#postcode' };
   }
-  if (question.includes('not available')) {
+  if (lower.includes('not available')) {
     return {
       evidence: 'This email address is not available.',
       answer: 'Someone may already use this email address. Type a different email address in the "Email address" box.',
@@ -52,6 +59,10 @@ function questionAnswer(question: string, selection = ''): { evidence: string; a
 const GOVERNMENT = "Apply for an older person's bus pass";
 /** Task 42.1: the demo's own copy of a passport form (tests/fixtures/passport-form.html). */
 const PASSPORT = 'Renew your passport';
+/** Task 43.1: an original government-passport page for the no-brand submission video. */
+const PASSPORT_START = 'Start a passport application';
+/** Task 43.1: an original gift-shop page for the no-brand submission video. */
+const GIFT_SHOP = 'Gift shop';
 const SIGN_UP = 'Join the newsletter';
 const CHECKOUT = 'Checkout - Brightwater Home Store';
 const COOKIES = 'Sign in - The Evening Courier';
@@ -66,6 +77,12 @@ function summaryFor(outline: PageOutline): SummaryAnswer | null {
       wants: 'It asks for your full name, your National Insurance number, and your postcode.',
     };
     return outline.formErrors.length > 0 ? { ...answer, extra: 'Some of the boxes are empty, so the page asks you to fill them in.' } : answer;
+  }
+  if (title.includes(PASSPORT_START)) {
+    return { purpose: 'This page starts a passport application.', wants: 'It asks you to press "Start application" when you are ready.' };
+  }
+  if (title.includes(GIFT_SHOP)) {
+    return { purpose: 'This page helps you find a gift.', wants: 'It asks what kind of present you want to find.' };
   }
   if (title.includes(PASSPORT)) {
     const answer: SummaryAnswer = { purpose: 'This page is a form to renew your passport.', wants: 'It asks for your full name, your passport number, and your postcode.' };
@@ -225,7 +242,7 @@ export function stubAnswer(body: unknown): object | null {
   if ('evidence' in properties) {
     const asked = between(text, '<question>', '</question>');
     const { question, selection } = asked === null ? { question: '', selection: undefined } : (JSON.parse(asked) as { question: string; selection?: string });
-    const answer = questionAnswer(question, selection);
+    const answer = questionAnswer(question, selection, outline);
     warnIfRejected('question', answer, outline);
     return answer;
   }

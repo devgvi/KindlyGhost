@@ -170,7 +170,9 @@ export function recordedExampleAnswer(body: unknown): object | null {
   }
   const host = outline.domain.replace(/^www\./, '');
   const site = REAL_SITES.find((each) => host === hostOf(each.url));
-  if (site?.recordedExample === undefined || !question.toLowerCase().includes(site.question.split(' ').at(-1)?.replace(/[?]/g, '').toLowerCase() ?? '')) {
+  // Original local submission pages have their own checked answers in demo-answers.ts.
+  if (site === undefined) return stubAnswer(body);
+  if (site.recordedExample === undefined || !question.toLowerCase().includes(site.question.split(' ').at(-1)?.replace(/[?]/g, '').toLowerCase() ?? '')) {
     return { evidence: '', answer: CANT_FIND };
   }
   const control = outlineControls(outline).find((each) => site.recordedExample?.control.test(each.label));

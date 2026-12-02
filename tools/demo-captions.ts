@@ -27,6 +27,16 @@ export const CAPTIONS: readonly Caption[] = [
   { id: 'ask-someone', scene: 'A fake PayPal', caption: 'Her text has no password or card number.' },
   { id: 'sms-open', scene: 'A fake PayPal', caption: 'Her text app opens with the message. The number is blurred.' },
   { id: 'sms-sent', scene: 'A fake PayPal', caption: 'Margaret presses Send in her own text app.' },
+  // Task 43.1: original local pages for the no-brand public submission video.
+  { id: 'submission-passport-ask', scene: 'Government passport service', caption: 'The little Ghost waits in the corner of every page.' },
+  { id: 'submission-passport-answer', scene: 'Government passport service', caption: 'Online answer. The Ghost lights up "Start application".' },
+  { id: 'submission-gift-ask', scene: 'Gift shop', caption: 'She asks for what she wants, not for a part of the page.' },
+  { id: 'submission-gift-answer', scene: 'Gift shop', caption: 'Online answer. The Ghost lights up the search box.' },
+  { id: 'submission-message', scene: 'A suspicious message', caption: 'This message asks for gift cards.' },
+  { id: 'submission-message-safe', scene: 'A suspicious message', caption: 'The Ghost shows why the message might be unsafe.' },
+  { id: 'submission-text-preview', scene: 'A suspicious message', caption: 'Her text has no password or card number.' },
+  { id: 'submission-sms-open', scene: 'A suspicious message', caption: 'Her text app opens with the message. The number is blurred.' },
+  { id: 'submission-sms-sent', scene: 'A suspicious message', caption: 'Margaret presses Send in her own text app.' },
   // The full tour only (--full).
   { id: 'form-copy', scene: 'Stuck on a form', caption: 'Our own copy of a form. No real details are sent.' },
   { id: 'offer', scene: 'Stuck on a form', caption: 'The same error twice, so the Ghost offers help once.' },

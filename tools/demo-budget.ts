@@ -9,6 +9,8 @@ export interface SceneBudget {
   readonly scene: string;
   /** The most footage the scene may have, in seconds. */
   readonly seconds: number;
+  /** A scene used only by `--submission`, whose no-brand video uses original local pages. */
+  readonly submission?: boolean;
   /** A real-website scene (task 28.2), recorded only with --real-sites. */
   readonly real?: boolean;
   /** A real-website scene that is only in the video with --more-sites (task 32.1). */
@@ -61,6 +63,7 @@ interface Row {
   readonly fixed?: number;
   /** The least the footage can be played in, with no stretch faster than MAX_SPEEDUP, as seen in the recording of task 33.1. */
   readonly atLeast?: number;
+  readonly submission?: boolean;
   readonly real?: boolean;
   readonly extra?: boolean;
   readonly cut?: boolean;
@@ -95,7 +98,7 @@ const rowOf = (row: Row): SceneBudget => {
     row.fixed ??
     Math.max(row.atLeast ?? 0, slide ? slideFloor(row.scene) : 0, sceneBudget({ intro, toKey: afterStartEstimate(row.scene, slide, row.toKey ?? 0) - intro, narration: partEstimates(row.scene).after }));
   // Rounded up to a tenth of a second, so the table stays easy to read.
-  return { scene: row.scene, seconds: Math.ceil(exact * 10 - 1e-9) / 10, ...(row.real === true ? { real: true } : {}), ...(row.extra === true ? { extra: true } : {}), ...(row.cut === true ? { cut: true } : {}) };
+  return { scene: row.scene, seconds: Math.ceil(exact * 10 - 1e-9) / 10, ...(row.submission === true ? { submission: true } : {}), ...(row.real === true ? { real: true } : {}), ...(row.extra === true ? { extra: true } : {}), ...(row.cut === true ? { cut: true } : {}) };
 };
 
 /**
@@ -133,6 +136,10 @@ export const SCENE_BUDGET: readonly SceneBudget[] = (
     { scene: 'Under the hood', slide: true },
     { scene: 'Built with Kiro', slide: true },
     { scene: 'Closing', slide: true },
+    // Task 43.1: original local pages for the no-brand public submission video.
+    { scene: 'Government passport service', toKey: 7.7, submission: true },
+    { scene: 'Gift shop', toKey: 4.7, submission: true },
+    { scene: 'A suspicious message', toKey: 4.2, atLeast: 15, submission: true },
   ] satisfies Row[]
 ).map(rowOf);
 
@@ -158,8 +165,25 @@ export const BUDGET_LIMIT_S = 170;
 /** The budget of a scene, or undefined when the table has no row for it. */
 export const budgetOf = (scene: string): number | undefined => SCENE_BUDGET.find((each) => each.scene === scene)?.seconds;
 
+/** Task 43.1: the no-brand public-submission cut. Every website in this list is an original local fixture. */
+export const SUBMISSION_SCENES: readonly string[] = [
+  'Title',
+  'Then and now',
+  'Meet Margaret',
+  'Government passport service',
+  'The passport form',
+  'Gift shop',
+  'A suspicious message',
+  'Everything it does',
+  'Under the hood',
+  'Built with Kiro',
+  'Closing',
+];
+
 /** What a run records and where it writes (task 32.1). */
 export interface DemoPlan {
+  /** Task 43.1: an original-pages, no-brand cut for the public hackathon video. */
+  readonly submission: boolean;
   /** --full: every scene and all six real websites, with no length limit, written to its own file. */
   readonly full: boolean;
   /** Whether the real-website scenes are recorded. */
@@ -184,15 +208,19 @@ export interface DemoPlan {
  * includes --real-sites, since an extra website needs the real-website scenes. --live turns the real websites on too.
  */
 export function demoPlan(flags: ReadonlySet<string>): DemoPlan {
+  const submission = flags.has('--submission');
   const full = flags.has('--full');
   const opening = flags.has('--opening');
-  const moreSites = full || flags.has('--more-sites');
-  const realSites = moreSites || flags.has('--real-sites') || flags.has('--live');
-  const scenes = SCENE_BUDGET.filter((each) => (each.cut !== true || full) && (each.real !== true || realSites) && (each.extra !== true || moreSites))
-    .map((each) => each.scene)
-    .filter((name) => !opening || OPENING_SCENES.includes(name));
-  const stem = opening ? 'kindly-ghost-demo-opening' : full ? 'kindly-ghost-demo-full' : 'kindly-ghost-demo';
-  return { full, realSites: realSites && !opening, moreSites: moreSites && !opening, scenes, opening, reassemble: flags.has('--reassemble'), lengthStop: !full && !opening, video: `${stem}.mp4`, subtitles: `${stem}.srt`, poster: `${stem}-poster.png` };
+  const moreSites = !submission && (full || flags.has('--more-sites'));
+  const requestedRealSites = moreSites || flags.has('--real-sites') || flags.has('--live');
+  const realSites = !submission && requestedRealSites;
+  const scenes = submission
+    ? SUBMISSION_SCENES
+    : SCENE_BUDGET.filter((each) => each.submission !== true && (each.cut !== true || full) && (each.real !== true || realSites) && (each.extra !== true || moreSites))
+      .map((each) => each.scene)
+      .filter((name) => !opening || OPENING_SCENES.includes(name));
+  const stem = opening ? 'kindly-ghost-demo-opening' : submission ? 'kindly-ghost-submission' : full ? 'kindly-ghost-demo-full' : 'kindly-ghost-demo';
+  return { submission, full, realSites: realSites && !opening, moreSites: moreSites && !opening, scenes, opening, reassemble: flags.has('--reassemble'), lengthStop: !full && !opening, video: `${stem}.mp4`, subtitles: `${stem}.srt`, poster: `${stem}-poster.png` };
 }
 
 /** The seconds of the rows of a plan, or of the default plan with or without the real websites. */
@@ -209,8 +237,8 @@ export function budgetLines(plan: DemoPlan = demoPlan(new Set(['--real-sites']))
   const width = Math.max(...SCENE_BUDGET.map((each) => each.scene.length));
   const row = (scene: string, seconds: number, note = ''): string => `  ${scene.padEnd(width)}  ${String(seconds).padStart(4)} s${note}`;
   const note = (each: SceneBudget): string => {
-    if (!plan.scenes.includes(each.scene)) return `  (not in this run${each.cut === true ? ': cut, only with --full' : each.extra === true ? ': only with --more-sites or --full' : ': only with --real-sites'})`;
-    return each.extra === true ? '  (only with --more-sites or --full)' : each.real === true ? '  (only with --real-sites)' : '';
+    if (!plan.scenes.includes(each.scene)) return `  (not in this run${each.submission === true ? ': only with --submission' : each.cut === true ? ': cut, only with --full' : each.extra === true ? ': only with --more-sites or --full' : ': only with --real-sites'})`;
+    return each.submission === true ? '  (only with --submission)' : each.extra === true ? '  (only with --more-sites or --full)' : each.real === true ? '  (only with --real-sites)' : '';
   };
   return [
     'Time budget (seconds of footage for each scene):',

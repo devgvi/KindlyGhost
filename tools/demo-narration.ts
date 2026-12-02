@@ -34,11 +34,14 @@ export type Part = (typeof PARTS)[number];
 
 const entry = (name: string, caption: string, before: string, after: string): SceneNarration => ({ scene: name, caption, before, after, narration: `${before} ${after}` });
 
-/**
- * Task 41.1: the one name of the old helper that the video may say, once, in one part of one scene. The user allowed it
- * for the Resurrection category. Every other line, caption, and slide holds no Microsoft_Mark (tests/unit/demo-narration.test.ts).
- */
-export const NAMED_ONCE = { scene: 'Then and now', part: 'before', name: 'Clippy' } as const;
+/** Task 43.1: the public video never names an outside product or character. */
+export const VIDEO_MARKS: readonly string[] = ['Amazon', 'PayPal', 'GOV.UK', 'BBC', 'NHS', 'Nationwide', 'Age UK', 'Gemini', 'ElevenLabs', 'Chrome', 'Clippy'];
+
+/** Returns the outside marks that appear in text meant for the public no-brand video. */
+export function findVideoMarks(text: string): string[] {
+  const lower = text.toLowerCase();
+  return VIDEO_MARKS.filter((mark) => lower.includes(mark.toLowerCase()));
+}
 
 /**
  * The narration of each scene, in the order of the scenes in tools/demo-budget.ts. Task 33.1: each has a `before` and an `after` part.
@@ -57,7 +60,7 @@ export const NARRATION: readonly SceneNarration[] = [
   entry(
     'Then and now',
     'Then: it popped up all the time. Now: it waits until you need it.',
-    'Remember Clippy, the paperclip that popped up to help? People hated it, because it never stopped.',
+    'Remember an old helper that popped up to help? People hated it, because it never stopped.',
     'Kindly Ghost brings the idea back from the dead, but it waits until you need it.',
   ),
   entry(
@@ -76,7 +79,7 @@ export const NARRATION: readonly SceneNarration[] = [
     'The passport form',
     'Our own copy of the form, so no real details are sent.',
     "She presses it, and a long form opens. She isn't sure what to do.",
-    'She never called the Ghost. It saw her waiting, offered help once, and said it out loud.',
+    'She never called the Ghost. It saw her waiting, offered help once, and said it out loud. Margaret reads the steps, then fills each box herself.',
   ),
   entry('Real website: amazon.co.uk', 'She asks for what she wants, not for a part of the page.', 'What about shopping? She asks the Ghost how to find a wedding present.', 'It answers out loud, and shows her where to look.'),
   entry(
@@ -146,16 +149,30 @@ export const NARRATION: readonly SceneNarration[] = [
   entry(
     'Under the hood',
     'Under the hood: how it is built.',
-    "Under the hood, it's a Chrome extension in TypeScript, with no server of its own.",
-    'By default, Gemini Nano answers right on your computer. Gemini online, and its voice, are a choice you make.',
+    'Under the hood, it is a browser extension with no server of its own.',
+    'The helper can run on your computer, or online if you choose.',
   ),
   entry(
     'Built with Kiro',
     'Built with Kiro: a spec, steering, hooks, and property tests.',
     'We built it with Kiro, spec first. The spec has 16 requirements and 18 correctness properties.',
-    'Hooks run the tests on each save. When Gemini once made up an answer, we added a rule: quote the page.',
+    'Hooks run the tests on each save. When an online helper once made up an answer, we added a rule: quote the page.',
   ),
   entry('Closing', 'Kindly Ghost. Help that waits until you need it.', 'Margaret did it all herself.', 'Kindly Ghost just showed the way, and knew when to stay quiet.'),
+  // Task 43.1: no-brand story scenes for the public submission video.
+  entry(
+    'Government passport service',
+    'A passport page made for this demonstration.',
+    'Margaret goes to a government passport service to renew her passport for the wedding. She clicks the Ghost and asks.',
+    'It lights up "Start application", and leaves the clicking to her.',
+  ),
+  entry('Gift shop', 'A gift shop made for this demonstration.', 'What about shopping? She asks the Ghost how to find a wedding present.', 'It answers out loud, and shows her where to look.'),
+  entry(
+    'A suspicious message',
+    'A suspicious message asks Margaret to pay with gift cards.',
+    'Then an email asks Margaret to pay with gift cards. She is not sure about it.',
+    'The Ghost shows why it might be unsafe. The text has no password or card number. Margaret reads it and presses Send herself.',
+  ),
 ];
 
 /** The text of one part of a scene's narration, or undefined when the scene has no narration. */

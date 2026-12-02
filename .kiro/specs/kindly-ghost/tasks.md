@@ -1143,6 +1143,16 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     - Unit tests: the recorded answer has evidence, text, and a selector from the current outline for gov.uk and amazon.co.uk, and it fails closed when the expected control is gone. Check a no-key \`--mac-voice --real-sites\` recording by eye: both story sites show a useful answer and spotlight.
     - _Requirements: 16.13_
 
+- [x] 43. Make a no-brand public submission cut
+
+  - [x] 43.1 Record the public video with original pages and no outside trademarks
+    - Source: the user's instruction of 2026-11-29 to avoid trouble after the official Kiroween rules say the demo video must not include third-party trademarks without permission.
+    - Add `--submission`. It writes `demo/kindly-ghost-submission.mp4`, subtitles, and poster. It never records public websites. Instead, it uses original local pages: Government passport service, Gift shop, and the existing unbranded suspicious-message page. The app still works end to end: question, answer, Spotlight, Ghost voice, safety verdict, and text message to Anna.
+    - Remove outside marks from the submission-visible slides and narration. Use `Online answer` or `Recorded example answer`, not an AI-provider name. Kiro remains because the hackathon requires Kiro.
+    - A live local-page answer gets three fresh-page tries. When it still cannot light up the expected control, record the visibly marked, grounded local answer instead of abandoning the User's goal.
+    - Unit tests: the submission plan uses only original local scenes and output files, and its visible script, captions, slides, and fixtures contain none of the outside marks. Check `npm run record:demo -- --submission --mac-voice` by eye. The final public recording is `--submission --live --elevenlabs`.
+    - _Requirements: 16.13_
+
 ## Notes
 
 - No optional tasks remain. Every task, including its tests, is required.
@@ -1262,7 +1272,8 @@ Deferred: this plan no longer covers Share_Consent (Requirement 7 criterion 17),
     { "id": 104, "tasks": ["42.1"] },
     { "id": 105, "tasks": ["42.2"] },
     { "id": 106, "tasks": ["42.3"] },
-    { "id": 107, "tasks": ["42.4"] }
+    { "id": 107, "tasks": ["42.4"] },
+    { "id": 108, "tasks": ["43.1"] }
   ]
 }
 ```

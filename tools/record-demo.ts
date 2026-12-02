@@ -71,6 +71,11 @@
 //                      Prints "full tour, not for the submission", and writes demo/kindly-ghost-demo-full.mp4 and its own
 //                      .srt file and poster, so the submission video is never overwritten.
 //
+//   --submission      Task 43.1. Records the no-brand public-submission cut on original local passport, gift-shop, and
+//                      suspicious-message pages. It writes demo/kindly-ghost-submission.mp4 and its own subtitles and poster.
+//                      Use --live --elevenlabs for the final public video. Do not combine it with --full, --more-sites,
+//                      --real-sites, or --opening.
+//
 //   --opening          Task 33.1. Records only the three opening slides (the title slide, "Then and now", and "Meet Margaret") into
 //                      promises) into demo/opening/, to check the opening's timing by eye. It is not a video to hand in.
 //   --reassemble       Task 33.1. Joins the clips of the last recording again (demo/raw/clips.json), with new narration or
@@ -162,6 +167,7 @@ import {
   DailyLimitError,
   fakePairWav,
   fakeWav,
+  findVideoMarks,
   FULL_NOTE,
   GHOST_VOICE_DELAY_S,
   lengthReport,
@@ -315,10 +321,10 @@ const LIVE_RETRIES = 2;
 
 /** Checks the flags, and stops with a plain message when they can't be used. */
 function checkFlags(): void {
-  const known = new Set(['--live', '--narrate', '--fake-narration', '--mac-voice', '--elevenlabs', '--check-voice', '--stand-in', '--real-sites', '--more-sites', '--full', '--opening', '--reassemble', '--allow-silent', '--allow-long']);
+  const known = new Set(['--live', '--narrate', '--fake-narration', '--mac-voice', '--elevenlabs', '--check-voice', '--stand-in', '--real-sites', '--more-sites', '--full', '--submission', '--opening', '--reassemble', '--allow-silent', '--allow-long']);
   const unknown = [...flags].filter((flag) => !known.has(flag));
   if (unknown.length > 0) {
-    out.error(`Unknown option: ${unknown.join(', ')}. The options are --live, --narrate, --fake-narration, --mac-voice, --elevenlabs, --check-voice, --real-sites, --more-sites, --full, --opening, --reassemble, --allow-silent, and --allow-long.`);
+    out.error(`Unknown option: ${unknown.join(', ')}. The options are --live, --narrate, --fake-narration, --mac-voice, --elevenlabs, --check-voice, --stand-in, --real-sites, --more-sites, --full, --submission, --opening, --reassemble, --allow-silent, and --allow-long.`);
     process.exit(1);
   }
   // Task 35.1: --check-voice is a test of the ElevenLabs voice, so it needs --elevenlabs.
@@ -338,6 +344,10 @@ function checkFlags(): void {
   }
   if (macVoice && fakeNarration) {
     out.error('Use --mac-voice or --fake-narration, not both.');
+    process.exit(1);
+  }
+  if (demo.submission && (flags.has('--full') || flags.has('--more-sites') || flags.has('--real-sites') || flags.has('--opening'))) {
+    out.error('--submission uses its own original local pages. Do not combine it with --full, --more-sites, --real-sites, or --opening.');
     process.exit(1);
   }
   const unavailable = macVoice ? macVoiceUnavailable(process.platform) : null;
@@ -799,8 +809,17 @@ async function scrollBubble(page: Page, part: 'main' | 'lower' = 'main'): Promis
 }
 
 async function clickOn(page: Page, target: Locator): Promise<void> {
-  const { x, y } = await pointAt(page, target);
-  await page.mouse.click(x, y);
+  // A bubble can replace its own node while it is filling in an answer. A Locator finds the new node on the next try.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const { x, y } = await pointAt(page, target);
+      await page.mouse.click(x, y);
+      return;
+    } catch (error) {
+      if (attempt === 2 || !(error instanceof Error) || !/not attached to the DOM/.test(error.message)) throw error;
+      await pause(page, 200);
+    }
+  }
 }
 
 async function typeSlowly(page: Page, text: string): Promise<void> {
@@ -898,6 +917,26 @@ async function markRecordedExample(page: Page): Promise<void> {
   }, ANSWERED_BY_LABELS.cloud);
 }
 
+/** Task 43.1: the no-brand submission video names an online answer without showing an AI-provider trademark. */
+async function markSubmissionAnswer(page: Page, recorded: boolean): Promise<void> {
+  await waitFor(page.getByText(ANSWERED_BY_LABELS.cloud, { exact: true }).first());
+  await page.evaluate(
+    ({ source, label }) => {
+      const root = document.querySelector('html > div[popover]')?.shadowRoot;
+      const line = [...(root?.querySelectorAll('p') ?? [])].find((node) => node.textContent === source);
+      if (line !== undefined) line.textContent = label;
+    },
+    { source: ANSWERED_BY_LABELS.cloud, label: recorded ? 'Recorded example answer.' : 'Online answer.' },
+  );
+}
+
+/** Task 43.1: reject a live answer that would put an outside mark into the no-brand public video. */
+async function assertNoVideoMarks(page: Page): Promise<void> {
+  const text = await page.evaluate(() => document.querySelector('html > div[popover]')?.shadowRoot?.textContent ?? '');
+  const marks = findVideoMarks(text);
+  if (marks.length > 0) throw new Error(`The submission answer holds an outside mark: ${marks.join(', ')}.`);
+}
+
 /** Opens a page and waits for the content script, which listens once the overlay host is on the Page. */
 async function openPage(page: Page, url: string): Promise<void> {
   await page.goto(url);
@@ -984,6 +1023,8 @@ interface Scene {
   settings?: Partial<Settings>;
   /** A real website (task 28.2): it is opened after a consent tab, tried up to 3 times, and skipped when it cannot be recorded. */
   real?: RealSite;
+  /** Task 43.1: an original local submission page. It retries and, with no live answer, uses its recorded grounded answer. */
+  showcase?: true;
   play?: (page: Page, env: Env) => Promise<void>;
 }
 
@@ -1103,10 +1144,78 @@ function realScene(site: RealSite): Scene {
   };
 }
 
+/** Task 43.1: one original local page in the no-brand public-submission story. */
+function submissionShowcaseScene({ name, card, line, fixtureName, captionId, answerCaptionId, question, targets, speaks = false, ring = false }: {
+  name: string;
+  card: string;
+  line: string;
+  fixtureName: string;
+  captionId: string;
+  answerCaptionId: string;
+  question: string;
+  targets: readonly string[];
+  speaks?: boolean;
+  ring?: boolean;
+}): Scene {
+  return {
+    name,
+    card,
+    line,
+    showcase: true,
+    ...(speaks ? { settings: { voiceOutput: true } } : {}),
+    async play(page, { fixture }) {
+      await openPage(page, fixture(fixtureName));
+      await say(page, captionId);
+      const corner = page.getByRole('button', { name: CORNER_BUTTON_NAME });
+      await waitFor(corner);
+      if (ring) await ringAround(page, corner);
+      await clickOn(page, corner);
+      const box = page.getByLabel(ASK_LABEL, { exact: true });
+      await waitFor(box);
+      await markSubmissionAnswer(page, recordedExampleOn);
+      await assertNoVideoMarks(page);
+      await clickOn(page, box);
+      await typeSlowly(page, question);
+      await pause(page, 200);
+      await page.keyboard.press('Enter');
+      if (!(await spotlightReachesAny(page, targets, live ? LIVE_WAIT_MS : 15_000))) throw new Error('The Spotlight did not reach the element.');
+      await markSubmissionAnswer(page, recordedExampleOn);
+      await assertNoVideoMarks(page);
+      await say(page, answerCaptionId);
+      if (speaks) ghostCue();
+      await pause(page, 300);
+      await keep(page, 'answer', speaks ? 4_000 : KEY_MOMENT_MS);
+    },
+  };
+}
+
 /** Every scene that a run may record. The order of a run comes from tools/demo-budget.ts (SCENES below). */
 const ALL_SCENES: readonly Scene[] = [
   // The slides of the story (tasks 28.1, 30.1, and 41.1).
   ...SLIDES.map((slide): Scene => ({ name: slide.scene, line: slide.title, slide, cardOnly: true })),
+  // Task 43.1: original local pages for the public no-brand submission cut.
+  submissionShowcaseScene({
+    name: 'Government passport service',
+    card: 'The passport',
+    line: 'An original government passport service',
+    fixtureName: 'passport-start.html',
+    captionId: 'submission-passport-ask',
+    answerCaptionId: 'submission-passport-answer',
+    question: 'How do I renew my passport?',
+    targets: ['#start-application'],
+    ring: true,
+  }),
+  submissionShowcaseScene({
+    name: 'Gift shop',
+    card: 'The present',
+    line: 'An original gift shop',
+    fixtureName: 'gift-shop.html',
+    captionId: 'submission-gift-ask',
+    answerCaptionId: 'submission-gift-answer',
+    question: 'How do I find a wedding gift?',
+    targets: ['#gift-search'],
+    speaks: true,
+  }),
   {
     name: 'Always there',
     line: 'The small Ghost in the corner of every page.',
@@ -1349,6 +1458,49 @@ const ALL_SCENES: readonly Scene[] = [
     },
   },
   {
+    // Task 43.1: an original local scam email, no third-party brand. Margaret asks "Is this safe?" and sends Anna a text herself.
+    name: 'A suspicious message',
+    card: 'A suspicious message',
+    line: 'An original email made for this demonstration',
+    showcase: true,
+    async play(page, { fixture, scamPort, worker }) {
+      await openPage(page, `http://${WEBMAIL_HOST}:${scamPort}/${SCAM_EMAIL_PAGE}`);
+      await say(page, 'submission-message');
+      await summon(worker, page);
+      const safe = button(page, BUTTON_LABELS.safe);
+      await waitFor(safe);
+      await clickOn(page, safe);
+      await waitFor(page.locator('.verdict'), live ? LIVE_WAIT_MS : 15_000);
+      await markSubmissionAnswer(page, recordedExampleOn);
+      await assertNoVideoMarks(page);
+      await say(page, 'submission-message-safe');
+      await pause(page, 300);
+      await keep(page, 'safety', 2_800);
+      await clickOn(page, button(page, BUTTON_LABELS.askSomeone));
+      const preview = page.getByText(/Is it OK to go on\?$/).first();
+      await waitFor(preview);
+      await say(page, 'submission-text-preview');
+      const textLink = page.getByRole('link', { name: 'Send by text message to Anna', exact: true });
+      await waitFor(textLink);
+      await preview.scrollIntoViewIfNeeded();
+      await pause(page, 300);
+      await keep(page, 'text-preview', 2_400);
+      await pointAt(page, textLink);
+      const smsHref = await textLink.getAttribute('href');
+      const textApp = smsHref === null ? null : smsDemoUrl(fixture(SMS_APP_PAGE), smsHref);
+      if (textApp === null) throw new Error('The text-message link has no usable sms address.');
+      await openPage(page, textApp);
+      await say(page, 'submission-sms-open');
+      await pause(page, 300);
+      await keep(page, 'text-app', 2_400);
+      await clickOn(page, button(page, 'Send'));
+      await waitFor(page.getByText('Message sent to Anna.', { exact: true }));
+      await say(page, 'submission-sms-sent');
+      await pause(page, 300);
+      await keep(page, 'text-sent', 2_400);
+    },
+  },
+  {
     // Task 41.1: the next day an email leads her to the lookalike page. Task 42.3: Anna has a phone saved, so Margaret sends a text, not an email.
     name: 'A fake PayPal',
     card: 'A fishy website',
@@ -1554,7 +1706,7 @@ async function record(index: number, scene: Scene, env: Env, keepFailed: boolean
   const created = Date.now();
   const page = await env.context.newPage();
   realStandInOn = scene.real !== undefined && !realAnswers && standIn;
-  recordedExampleOn = scene.real !== undefined && (noKeyRecordedExamples || forceRecordedExample);
+  recordedExampleOn = (scene.real !== undefined || scene.showcase === true) && (noKeyRecordedExamples || forceRecordedExample);
   await page.bringToFront();
   currentSlug = slug(index, scene.name);
   currentMoments = [];
@@ -1644,14 +1796,15 @@ let lastFailure = '';
  */
 async function recordScene(index: number, scene: Scene, env: Env): Promise<Recorded> {
   const real = scene.real !== undefined;
-  const attempts = videoAnswerAttempts({ live, real, standIn, story: scene.name === 'The passport form', retries: LIVE_RETRIES });
+  const goalScene = real || scene.showcase === true;
+  const attempts = videoAnswerAttempts({ live, real: goalScene, standIn, story: scene.name === 'The passport form', retries: LIVE_RETRIES });
   let last: Recorded = { path: null, cardEnd: CARD_MS / 1_000, ok: false, moments: [], dull: [], ghost: [], lead: 0 };
   for (const [indexOfAttempt, mode] of attempts.entries()) {
     const attempt = indexOfAttempt + 1;
     forceRecordedExample = mode === 'recorded-example';
     try {
-      // The last non-real live try is kept even when it fails, but a real website only keeps a successful answer.
-      last = await record(index, scene, env, live && !real && attempt === attempts.length);
+      // The last non-goal live try is kept even when it fails, but a page that shows Margaret's goal only keeps a successful answer.
+      last = await record(index, scene, env, live && !goalScene && attempt === attempts.length);
     } finally {
       forceRecordedExample = false;
     }
@@ -1664,7 +1817,7 @@ async function recordScene(index: number, scene: Scene, env: Env): Promise<Recor
       out.log(next === 'recorded-example' ? `Live retries for "${scene.name}" did not reach its control. Trying a marked recorded example.` : `Trying "${scene.name}" again in a fresh page (try ${attempt + 1} of ${attempts.length}).`);
     }
   }
-  if (real) {
+  if (goalScene) {
     out.error(skipWarning(scene.name, `It did not load, or its key moment did not show, in ${attempts.length} tries (${lastFailure.slice(0, 160)}).`));
     return { ...last, path: null };
   }
