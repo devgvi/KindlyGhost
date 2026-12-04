@@ -5,10 +5,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { SLOW_WAIT_MS } from '../../src/shared/constants.ts';
 import type { ContentToWorkerMessage } from '../../src/shared/messages.ts';
 import { caregiverMessage } from '../../src/ui/caregiver-message.ts';
-import { startBubble, shownText, type BubbleState, type SpeechBubble } from '../../src/ui/bubble.ts';
+import { startBubble, safetyMessageConcern, shownText, type BubbleState, type SpeechBubble } from '../../src/ui/bubble.ts';
 import { buildOverlay, type OverlayRegions } from '../../src/ui/overlay.ts';
 import { startWarningCards } from '../../src/ui/warning-card.ts';
-import { BUTTON_LABELS, SAFETY_CONCERN_SENTENCE, SAFETY_VERDICT_LINES, SAFETY_WAITING_MESSAGE, SLOW_WAIT_MESSAGE } from '../../src/ui/text.ts';
+import { BUTTON_LABELS, SAFETY_VERDICT_LINES, SAFETY_WAITING_MESSAGE, SLOW_WAIT_MESSAGE } from '../../src/ui/text.ts';
 import { helpRequester } from '../../src/watcher/help-request.ts';
 import { installCheckVisibility } from '../support/check-visibility.ts';
 
@@ -160,8 +160,13 @@ it('drops a late result after Close, and after Esc', async () => {
   expect(regions.content.childElementCount).toBe(0);
 });
 
-it('gives "Ask someone I trust" a concern sentence for the two risky verdicts, and none for the others', async () => {
-  const concerns: [string, string][] = [['be-careful', SAFETY_CONCERN_SENTENCE['be-careful']], ['looks-like-a-scam', SAFETY_CONCERN_SENTENCE['looks-like-a-scam']], ['looks-ok', ''], ['not-sure', '']];
+it('gives "Ask someone I trust" a clear concern for the two risky verdicts, and none for the others', async () => {
+  const concerns: [string, string][] = [
+    ['be-careful', 'It might not be safe because it asks for gift cards.'],
+    ['looks-like-a-scam', 'It looks like it might be a scam because it asks for gift cards.'],
+    ['looks-ok', ''],
+    ['not-sure', ''],
+  ];
   for (const [verdict, concern] of concerns) {
     asked.length = 0;
     bubble.show({ kind: 'summary', text: 'This page wants a payment.' });
@@ -170,7 +175,9 @@ it('gives "Ask someone I trust" a concern sentence for the two risky verdicts, a
     press(BUTTON_LABELS.askSomeone);
     expect(asked, verdict).toEqual([concern]);
   }
-  // The Caregiver_Message keeps the concern as a likelihood, within 3 sentences.
-  const message = caregiverMessage({ domain: 'webmail.test', kinds: new Set(), concern: SAFETY_CONCERN_SENTENCE['looks-like-a-scam'] });
-  expect(message).toBe("I'm on webmail.test. It looks like it might be a scam. Is it OK to go on?");
+  // The Caregiver_Message states why the User worries, still as a likelihood and within 3 sentences.
+  const concern = safetyMessageConcern({ ...REPORT, verdict: 'looks-like-a-scam' });
+  expect(concern).toBe('It looks like it might be a scam because it asks for gift cards.');
+  const message = caregiverMessage({ domain: 'parcel-fee.example', kinds: new Set(), concern });
+  expect(message).toBe("I'm on parcel-fee.example. It looks like it might be a scam because it asks for gift cards. Is it OK to go on?");
 });

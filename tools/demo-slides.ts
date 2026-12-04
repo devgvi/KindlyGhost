@@ -122,22 +122,24 @@ export const FEATURE_GROUPS: readonly { readonly name: string; readonly items: r
     ],
   },
 ];
-/** Task 42.1: the parts of the extension and the tools it is made with, for the slide "Under the hood". */
+/** Task 43.3: the one technical architecture diagram in the video. It shows the trigger, prompt, model call, validation, and the UI output. */
 export const TECH_PARTS: readonly { readonly name: string; readonly items: readonly string[] }[] = [
-  { name: 'In the page', items: ['Page helper', 'Watcher: signs of struggle, never what you type', 'Ghost: its own protected box, with a spotlight'] },
-  { name: 'Background helper', items: ['Governor: when the Ghost may speak', 'Helper: computer helper, online helper, or simple rules', 'Scam checks: known names and real addresses'] },
-  { name: 'Hidden helper page', items: ['Plays the voice', 'Listens to the microphone', 'Runs the computer helper'] },
+  { name: '1. Manifest V3 extension', items: ['Content script in the tab', 'Signals: pause, clicks, errors, form left half done', 'Builds a redacted Page Outline', 'Never reads what you type'] },
+  { name: '2. Service worker + Governor', items: ['Quiet mode and hourly limit', 'No offer while you type', 'Cooldown after No, thanks', 'Decides whether to interrupt'] },
+  { name: '3. Prompt + LLM call', items: ['Fixed safety rules', 'Page Outline JSON and question', 'Structured JSON answer schema', 'On-device model or chosen online LLM'] },
+  { name: '4. Validate + ground', items: ['Schema and plain-word checks', 'Quote must be on the page', 'Selector must match one control', 'Otherwise use a safe fallback'] },
+  { name: '5. Ghost UI', items: ['Protected bubble and Spotlight', 'Plain words and read aloud', 'Scam warning or text to someone trusted', 'Never clicks or types for you'] },
+  { name: '6. Tests', items: ['Property tests for the limits', 'Browser and accessibility tests', 'Recorded stuck sessions replayed'] },
 ];
 export const TECH_STACK: readonly string[] = [
-  'Browser extension',
+  'Manifest V3',
+  'Content script',
+  'Service worker',
+  'Offscreen page',
   'Typed code',
-  'Fast build',
-  'Computer helper',
-  'Online helper',
-  'Speech',
-  'Unit and property tests',
-  'Browser and accessibility tests',
-  'Lint checks',
+  'LLM API',
+  'Property tests',
+  'Accessibility tests',
 ];
 /**
  * Task 41.1: the numbers on the slide "Built with Kiro". tests/unit/demo-budget.test.ts counts them again in
@@ -180,14 +182,14 @@ export const SLIDES: readonly Slide[] = [
     items: FEATURE_GROUPS.map((group) => group.items),
     lineAt: [0.5, 2.7, 5.4, 8.1],
   },
-  // Under the hood: the three parts of the extension one by one, then what it is made with.
+  // Task 43.3: the full technical architecture: page signals, governor, prompt and LLM call, validation, Ghost UI, and tests.
   {
     scene: 'Under the hood',
-    title: 'Under the hood',
+    title: 'From page signal to safe help',
     layout: 'tech',
-    lines: [...TECH_PARTS.map((part) => part.name), 'Made with'],
+    lines: [...TECH_PARTS.map((part) => part.name), 'Built with'],
     items: [...TECH_PARTS.map((part) => part.items), TECH_STACK],
-    lineAt: cueTimes('Under the hood', [['before', 0.3], ['before', 0.65], ['after', 0.1], ['after', 0.55]]),
+    lineAt: cueTimes('Under the hood', [['before', 0.05], ['before', 0.45], ['after', 0.05], ['after', 0.3], ['after', 0.55], ['after', 0.75], ['after', 0.95]]),
   },
   // For the judges: the Kiro words and numbers. The note about the made-up answer comes in as it is told.
   {
@@ -287,8 +289,8 @@ const LAYOUTS: Readonly<Record<SlideLayout, (slide: Slide, part: LineParts) => s
 <div class="groups">${slide.lines.map((_line, index) => `<section ${cls(index, 'group')}><h2>${text(index)}</h2><ul>${listOf(slide.items?.[index])}</ul></section>`).join('')}</div>`,
   tech: (slide, { cls, text }) => `
 <h1 class="title">${escapeHtml(slide.title)}</h1>
-<div class="parts">${[0, 1, 2].map((index) => `<section ${cls(index, 'part')}><h2>${text(index)}</h2><ul>${listOf(slide.items?.[index])}</ul></section>`).join('')}</div>
-<section ${cls(3, 'stack')}><h2>${text(3)}</h2><ul>${listOf(slide.items?.[3])}</ul></section>`,
+<div class="tech-flow">${[0, 1, 2, 3, 4, 5].map((index) => `<section ${cls(index, 'tech-node')}><h2>${text(index)}</h2><ul>${listOf(slide.items?.[index])}</ul></section>`).join('')}</div>
+<section ${cls(6, 'tech-stack')}><h2>${text(6)}</h2><ul>${listOf(slide.items?.[6])}</ul></section>`,
   kiro: (slide, { cls }) => {
     const tiles = [0, 1, 2, 3, 4].map((index) => {
       const { name, rest } = named(slide.lines[index] ?? '');
@@ -382,17 +384,18 @@ const LAYOUT_STYLES: Readonly<Record<SlideLayout, string>> = {
   .group ul { margin: 0; padding-left: 21px; }
   .group li { margin: 0 0 7px; font-size: 18px; line-height: 1.25; }`,
   tech: `
-  .title { position: absolute; left: 60px; top: 30px; margin: 0; font-size: 56px; }
-  .parts { position: absolute; left: 60px; top: 120px; width: 1160px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 44px; }
-  .part { position: relative; box-sizing: border-box; min-height: 310px; padding: 20px 22px; border-radius: 16px; background: #fff; color: #17213d; }
-  .part:not(:last-child)::after { content: ""; position: absolute; right: -34px; top: 130px; border-top: 14px solid transparent; border-bottom: 14px solid transparent; border-left: 22px solid #c3cbf6; }
-  .part h2 { margin: 0 0 12px; font-size: 30px; color: #14306b; }
-  .part ul { margin: 0; padding-left: 22px; }
-  .part li { margin: 0 0 10px; font-size: 22px; line-height: 1.3; }
-  .stack { position: absolute; left: 60px; top: 462px; width: 1160px; box-sizing: border-box; padding: 18px 22px; border-radius: 16px; background: #fff3c4; color: #17213d; }
-  .stack h2 { margin: 0 0 12px; font-size: 26px; }
-  .stack ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 10px; }
-  .stack li { padding: 6px 14px; border: 2px solid #c9a227; border-radius: 999px; background: #fff; font-size: 21px; }`,
+  .title { position: absolute; left: 60px; top: 30px; margin: 0; font-size: 52px; }
+  .tech-flow { position: absolute; left: 60px; top: 122px; width: 1160px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 20px; }
+  .tech-node { position: relative; box-sizing: border-box; min-height: 302px; padding: 14px 12px; border-top: 9px solid #c3cbf6; border-radius: 14px; background: #fff; color: #17213d; }
+  .tech-node:nth-child(2) { border-top-color: #5c92e7; } .tech-node:nth-child(3) { border-top-color: #c9a227; } .tech-node:nth-child(4) { border-top-color: #2f8f6b; } .tech-node:nth-child(5) { border-top-color: #8b5bb3; } .tech-node:nth-child(6) { border-top-color: #d96565; }
+  .tech-node:not(:last-child)::after { content: ""; position: absolute; right: -17px; top: 132px; border-top: 9px solid transparent; border-bottom: 9px solid transparent; border-left: 13px solid #c3cbf6; }
+  .tech-node h2 { margin: 0 0 9px; font-size: 19px; line-height: 1.12; color: #14306b; }
+  .tech-node ul { margin: 0; padding-left: 16px; }
+  .tech-node li { margin: 0 0 7px; font-size: 14px; line-height: 1.22; }
+  .tech-stack { position: absolute; left: 60px; top: 482px; width: 1160px; box-sizing: border-box; padding: 14px 18px; border-radius: 16px; background: #fff3c4; color: #17213d; }
+  .tech-stack h2 { margin: 0 0 9px; font-size: 23px; }
+  .tech-stack ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 7px; }
+  .tech-stack li { padding: 5px 10px; border: 2px solid #c9a227; border-radius: 999px; background: #fff; font-size: 16px; }`,
   kiro: `
   .title { position: absolute; left: 60px; top: 36px; margin: 0; font-size: 64px; }
   .tiles { position: absolute; left: 60px; top: 150px; width: 1160px; margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 26px; }

@@ -267,6 +267,8 @@ const LOOKALIKE_HOST = 'paypa1.com';
 const TECH_SUPPORT_HOST = 'pc-help-desk.test';
 /** The fake webmail host for the "Is this safe?" pages in tests/scam-pages/ (task 27.4). Also a .test name. */
 const WEBMAIL_HOST = 'webmail.test';
+/** Task 43.2: the original local host in the submission story, so the text to Anna names the suspicious address rather than the generic webmail host. */
+const PARCEL_FEE_HOST = 'parcel-fee.example';
 const REAL_HOST = 'www.paypal.com';
 /** A title card shows for 1 second, so the video stays short (tasks 27.10 and 28.1). */
 const CARD_MS = 1_000;
@@ -1464,7 +1466,7 @@ const ALL_SCENES: readonly Scene[] = [
     line: 'An original email made for this demonstration',
     showcase: true,
     async play(page, { fixture, scamPort, worker }) {
-      await openPage(page, `http://${WEBMAIL_HOST}:${scamPort}/${SCAM_EMAIL_PAGE}`);
+      await openPage(page, `http://${PARCEL_FEE_HOST}:${scamPort}/${SCAM_EMAIL_PAGE}`);
       await say(page, 'submission-message');
       await summon(worker, page);
       const safe = button(page, BUTTON_LABELS.safe);
@@ -1623,7 +1625,7 @@ function slug(index: number, name: string): string {
 }
 
 async function launch(): Promise<{ context: BrowserContext; worker: Worker }> {
-  const rules = [`MAP ${LOOKALIKE_HOST} 127.0.0.1`, `MAP www.${LOOKALIKE_HOST} 127.0.0.1`, `MAP ${TECH_SUPPORT_HOST} 127.0.0.1`, `MAP ${WEBMAIL_HOST} 127.0.0.1`];
+  const rules = [`MAP ${LOOKALIKE_HOST} 127.0.0.1`, `MAP www.${LOOKALIKE_HOST} 127.0.0.1`, `MAP ${TECH_SUPPORT_HOST} 127.0.0.1`, `MAP ${WEBMAIL_HOST} 127.0.0.1`, `MAP ${PARCEL_FEE_HOST} 127.0.0.1`];
   // With no key, Google's name goes nowhere, so the stand-in is the only answer.
   if (recordedAnswers) rules.push(`MAP ${new URL(GEMINI_ORIGIN).host} ~NOTFOUND`);
   const context = await chromium.launchPersistentContext('', {

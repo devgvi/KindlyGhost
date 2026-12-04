@@ -206,7 +206,7 @@ describe('the slides', () => {
         if (!['kiro', 'tech'].includes(slide.layout) && text.split(/\s+/).length >= 4) expect(checkPlainLanguage(text, domain === undefined ? {} : { domain }).ok, text).toBe(true);
         expect(text).not.toMatch(/!/);
         expect(findMicrosoftMarks(text)).toEqual([]);
-        expect(text.match(/\b[A-Z]{2,}\b/g)?.filter((word) => !['OK', 'ID', 'PIN', 'AI', 'API', 'DOM', 'MCP'].includes(word)) ?? [], text).toEqual([]);
+        expect(text.match(/\b[A-Z]{2,}\b/g)?.filter((word) => !['OK', 'ID', 'PIN', 'AI', 'API', 'DOM', 'MCP', 'LLM', 'UI', 'JSON'].includes(word)) ?? [], text).toEqual([]);
       }
     }
   });

@@ -148,9 +148,9 @@ export const NARRATION: readonly SceneNarration[] = [
   ),
   entry(
     'Under the hood',
-    'Under the hood: how it is built.',
-    'Under the hood, it is a browser extension with no server of its own.',
-    'The helper can run on your computer, or online if you choose.',
+    'From page signal to safe help.',
+    'The extension sees pauses, clicks, errors, and unfinished forms. It never reads what you type.',
+    'The Governor decides when to offer help. A fixed prompt and safe page summary go to a computer or online helper. The extension checks the answer, then points at one real control.',
   ),
   entry(
     'Built with Kiro',
@@ -169,9 +169,9 @@ export const NARRATION: readonly SceneNarration[] = [
   entry('Gift shop', 'A gift shop made for this demonstration.', 'What about shopping? She asks the Ghost how to find a wedding present.', 'It answers out loud, and shows her where to look.'),
   entry(
     'A suspicious message',
-    'A suspicious message asks Margaret to pay with gift cards.',
-    'Then an email asks Margaret to pay with gift cards. She is not sure about it.',
-    'The Ghost shows why it might be unsafe. The text has no password or card number. Margaret reads it and presses Send herself.',
+    'A suspicious email asks Margaret to pay with gift cards.',
+    'Margaret gets an email that asks her to pay with gift cards in 24 hours.',
+    'She presses "Is this safe?". The Ghost says the email might be a scam and prepares a short text to Anna. Margaret checks it, then presses Send herself.',
   ),
 ];
 

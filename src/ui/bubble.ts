@@ -9,7 +9,7 @@
 import { HEARD_SEND_MS, QUESTION_HISTORY_MAX, QUESTION_MAX_CHARS, SLOW_WAIT_MS } from '../shared/constants.ts';
 import type { AnswerNote, CloudProblem, SafetyReason, SummonMessage, SummonReply, VoiceResult } from '../shared/messages.ts';
 import { cleanQuestion, cleanSelection } from '../shared/redact.ts';
-import type { CaregiverMessage, DetailKind, GuidanceStep, HelperName, QuestionTarget, QuestionTurn, SafetyReport, TabSettings } from '../shared/types.ts';
+import type { CaregiverMessage, DetailKind, GuidanceStep, HelperName, QuestionTarget, QuestionTurn, SafetyReport, SafetySign, TabSettings } from '../shared/types.ts';
 import type { HelpOutcome, HelpReason, HelpRequester } from '../watcher/help-request.ts';
 import type { SpeechBubbleLink } from '../watcher/governor-link.ts';
 import type { VoiceRequester } from '../watcher/voice-request.ts';
@@ -252,6 +252,20 @@ export function answerText(answer: string, target?: QuestionTarget): string {
   if (target === undefined) return answer;
   if (target.label === '') return `${answer} ${MARKED_ON_PAGE}`;
   return answer.includes(target.label) ? answer : `${answer} ${lookForLabel(target.label)}`;
+}
+
+/**
+ * The concern sent with an "Is this safe?" Message_Preview. It names the first sign in plain words when there is one, so a
+ * trusted person can understand why the User asked, while the message still names only the host and never page text or a value.
+ */
+export function safetyMessageConcern(report: { readonly verdict: SafetyReport['verdict']; readonly signs: readonly SafetySign[] } | undefined): string | undefined {
+  if (report?.verdict !== 'be-careful' && report?.verdict !== 'looks-like-a-scam') return undefined;
+  const base = SAFETY_CONCERN_SENTENCE[report.verdict];
+  const sign = report.signs[0]?.sign.trim().replace(/[.]$/, '');
+  if (sign === undefined || sign === '') return base;
+  const short = sign.split(/\s+/).slice(0, 12).join(' ');
+  const lower = `${short.charAt(0).toLowerCase()}${short.slice(1)}`;
+  return `${base.slice(0, -1)} because ${lower}.`;
 }
 
 export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNextStep, onShow, speaker = null, settings, onAskSomeone, onAnswerTarget, voice, onPauseSteps, onResumeSteps, isThisSafe = false }: BubbleOptions): SpeechBubble {
@@ -642,7 +656,7 @@ export function startBubble({ overlay, link, help, pageKey, onHelpOutcome, onNex
       case 'safety': {
         // The help group again, without a second "Is this safe?", then "Back" to where the User came from (task 27.4).
         const { report } = next;
-        const concern = report?.verdict === 'be-careful' || report?.verdict === 'looks-like-a-scam' ? SAFETY_CONCERN_SENTENCE[report.verdict] : undefined;
+        const concern = safetyMessageConcern(report);
         const lower = [...askBox(), ...actions(...askSomeoneButton(concern), button(BUTTON_LABELS.back, backFromSafety), close())];
         if (report === undefined) return { main: [element('p', SAFETY_WAITING_MESSAGE)], lower };
         const verdict = element('p', SAFETY_VERDICT_LINES[report.verdict]);
